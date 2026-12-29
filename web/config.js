@@ -4,5 +4,7 @@
 // NUNCA coloque aqui a senha do banco nem a chave "secret"/"service_role".
 window.PAINEL_CONFIG = {
   SUPABASE_URL: "https://wwvxcfsuuezjjntutxlo.supabase.co",
-  SUPABASE_KEY: "sb_publishable_DPLWml1xMytiAj2IGuCjXw_TctRd6is"
+  SUPABASE_KEY: "sb_publishable_DPLWml1xMytiAj2IGuCjXw_TctRd6is",
+  // Google Agenda (só leitura). O Client ID é público; vazio = o cartão da agenda não aparece.
+  GOOGLE_CLIENT_ID: ""
 };

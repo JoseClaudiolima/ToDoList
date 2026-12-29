@@ -76,7 +76,7 @@ const DIAS_FALADOS = { segunda: 0, terca: 1, quarta: 2, quinta: 3, sexta: 4, sab
 /** Tira uma data do fim do texto: "hoje", "amanhã", "sexta", "15/01" ou "15/01/2027". */
 function extrairData(texto, h) {
   const t = String(texto || '').trim();
-  let m = /\s+(\d{1,2})\/(\d{1,2})(?:\/(\d{2}|\d{4}))?$/.exec(t);
+  let m = /\s+(\d{1,2})\/(\d{2})(?:\/(\d{2}|\d{4}))?$/.exec(t);
   if (m) {
     const dia = +m[1], mes = +m[2], ano = m[3];
     const a = ano ? (ano.length === 2 ? 2000 + +ano : +ano) : h.getFullYear();
@@ -105,6 +105,7 @@ const S = {
   pronto: false, carregadoEm: 0, abertos: new Set(),
 };
 let sb = null;
+let DEMO_ATIVO = false;
 let destaque = 0;       // item recém-criado: pisca uma vez na lista
 let acabouDeMarcar = 0; // item recém-marcado: anima o check
 let proxK = 1;
@@ -181,15 +182,17 @@ function infoSecoes() {
 let fila = Promise.resolve();
 let pendentes = 0;
 let falhou = false;
+let mudancas = 0; // sobe a cada gravação; a recarga desiste se mudou no meio
 
 function checar(r) { if (r && r.error) throw r.error; return r; }
 
 /** Põe uma gravação na fila. fn roda quando chegar a vez dela, na ordem. */
 function gravar(fn) {
   pendentes++;
+  mudancas++;
   marcarSalvando();
   const p = fila.then(async () => {
-    try { checar(await fn()); } catch (e) {
+    try { checar(await fn()); falhou = false; } catch (e) {
       console.error('Falha ao salvar:', e);
       falhou = true;
       avisoErro();
@@ -224,11 +227,13 @@ const linhaItem = (it) => ({
 });
 
 function salvarItem(it, campos) {
-  gravar(() => {
+  gravar(async () => {
     if (!(it.id > 0)) return null; // criação falhou antes: nada a fazer
     const c = Object.assign({}, campos);
     if ('paiK' in c) { c.parent_id = c.paiK ? porK.get(c.paiK).id : null; delete c.paiK; }
-    return sb.from('itens').update(c).eq('id', it.id);
+    const r = checar(await sb.from('itens').update(c).eq('id', it.id).select('id'));
+    if (!r.data || !r.data.length) throw new Error('nenhuma linha atualizada (sessão expirou ou item apagado em outro aparelho)');
+    return null;
   });
 }
 
@@ -321,13 +326,14 @@ function resetarRotinaSePreciso() {
 }
 
 // ------------------------------------------------------------------ carregar
-async function carregar() {
+async function carregar(versao) {
   const [a, b, c] = await Promise.all([
     sb.from('secoes').select('*').order('ordem').order('id'),
     sb.from('itens').select('*').order('id'),
     sb.from('meta').select('*'),
   ]);
   for (const r of [a, b, c]) checar(r);
+  if (versao != null && (versao !== mudancas || pendentes > 0)) return false; // algo mudou enquanto buscava
   porK.clear();
   S.secoes = a.data.map((s) => Object.assign({}, s));
   const itens = b.data.map((i) => novoK(Object.assign({}, i, {
@@ -443,15 +449,7 @@ function paginaInicio(info, h, ocultar) {
   const revisou = metaGet(REVISAO) === iso(seg);
   const nomeSec = (it) => rotuloCurto((secao(it.secao_id) || {}).nome);
 
-  const hIso0 = iso(h);
-  const pend = S.itens.filter((i) => !i.feito && paraData(i.data));
-  const nAtrasados = pend.filter((i) => i.data.slice(0, 10) < hIso0).length;
-  const nHoje = pend.filter((i) => i.data.slice(0, 10) === hIso0).length;
-  const sit = [];
-  if (nAtrasados) sit.push(`<span class="sit-a">${plural(nAtrasados, 'atrasado', 'atrasados')}</span>`);
-  if (nHoje) sit.push(`<span class="sit-h">${nHoje} para hoje</span>`);
-  let html = `<div class="simples"><div class="home-h"><div class="home-d">${DIAS[diaSemana(h)][0].toUpperCase() + DIAS[diaSemana(h)].slice(1)}, ${h.getDate()} de ${MESES[h.getMonth()]}</div><h1>${saudacao()}, ${esc(nome)}</h1>`
-    + (sit.length ? `<button class="sit" data-act="ir-prazos">${mi('schedule')}${sit.join('<i>·</i>')}${mi('arrow_downward', 'sit-seta')}</button>` : '') + `</div>`;
+  let html = `<div class="simples"><div class="home-h"><div class="home-d">${DIAS[diaSemana(h)][0].toUpperCase() + DIAS[diaSemana(h)].slice(1)}, ${h.getDate()} de ${MESES[h.getMonth()]}</div><h1>${saudacao()}, ${esc(nome)}</h1></div>`;
 
   if (!revisou) {
     html += `<div class="semana"><div class="sem"><span class="sem-ic">${mi('bolt')}</span><div><b>Semana nova</b><span>A rotina recomeçou. Escolha o que fica no foco.</span></div></div>`
@@ -459,15 +457,18 @@ function paginaInicio(info, h, ocultar) {
   }
 
   // Ativos agora
-  const nPa = ativos.concat(foco).filter((a) => !a.feito).length;
-  html += `<section class="card">` + cabecalhoCard('Ativos agora', 'bolt', TIPOS.ativos.cor, `<span class="count">${nPa}</span>`, 'O que está na sua mão esta semana');
+  const todosAtivos = ativos.concat(foco);
+  const nAf = todosAtivos.filter((a) => a.feito).length;
+  html += `<section class="card">` + cabecalhoCard('Ativos agora', 'bolt', TIPOS.ativos.cor,
+    todosAtivos.length ? `<span class="count${nAf === todosAtivos.length ? ' c-ok' : ''}">${nAf} de ${todosAtivos.length}</span>` : '', 'O que está na sua mão esta semana');
   const vis = ativos.filter((a) => !(ocultar && a.feito));
   const visFoco = foco.filter((f) => !(ocultar && f.feito));
   if (vis.length || visFoco.length) {
     for (const it of vis) html += linhaHTML(it, h, { mover: false, sub: false, info: info[it.secao_id] });
     for (const it of visFoco) html += linhaHTML(it, h, { mover: false, sub: false, info: info[it.secao_id], nomeSecao: nomeSec(it) });
   } else html += vazio('Nada ativo agora', 'bolt', 'Escolha o que vai ter a sua atenção nesta semana.');
-  if (secAtivos) html += addRapido('ativos', secAtivos.id, null, 'Adicionar ativo · ex.: ligar na UNIP sexta');
+  const estreito = window.matchMedia && window.matchMedia('(max-width: 480px)').matches;
+  if (secAtivos) html += addRapido('ativos', secAtivos.id, null, estreito ? 'Adicionar ativo' : 'Adicionar ativo · ex.: ligar na UNIP sexta');
   html += `<button class="link-btn" data-act="foco">${mi('checklist')}Escolher das outras seções</button></section>`;
 
   // Rotina
@@ -517,6 +518,7 @@ function paginaSecao(sec, info, h, ocultar) {
     + `<div class="chips">${chips.join('')}</div></div></div><div class="sh-r">${ideia ? '' : anel(pct, 72, 7, inf.cor, `${Math.round(pct * 100)}%`, `${f} de ${t}`)}</div></div>`;
   html += `<div class="acoes"><button class="btn primary" data-act="novo" data-sec="${sec.id}">${mi('add')}Novo item</button><button class="btn" data-act="editar-secao" data-sec="${sec.id}">${mi('tune')}Editar seção</button></div>`;
   if (ideia) html += `<div class="banner">${mi('lightbulb')}<div><b>Ideias estacionadas.</b> Sem prazo e sem pressa. Quando uma virar prioridade, abra o item (${mi('more_horiz', 'inl')}) e mova para outra seção.</div></div>`;
+  if (sec.tipo === 'agenda') html += cartaoGoogle(h);
   if (sec.tipo === 'rotina') html += `<div class="banner b-teal">${mi('autorenew')}<div><b>Rotina semanal.</b> Os itens voltam a ficar pendentes sozinhos toda segunda-feira.</div></div>`;
 
   const grupos = new Map();
@@ -530,7 +532,7 @@ function paginaSecao(sec, info, h, ocultar) {
     html += `<section class="card${ideia ? ' card-ideia' : ''}">`;
     if (!soUm) {
       html += `<div class="gh"><div class="gh-t">${esc(nomeG || 'Geral')}</div>${ideia ? '' : `<span class="count">${fg}/${topoG.length}</span>`}</div>`
-        + (ideia || !topoG.length ? '' : barra(fg / topoG.length, inf.cor));
+        + (ideia || !topoG.length || !fg ? '' : barra(fg / topoG.length, inf.cor));
     }
     const [lh, n, nf] = listaHTML(lst, h, ocultar, { info, recolher: `${sec.id}|${nomeG || ''}` });
     if (lst.length && n === 0) html += vazio('Tudo concluído aqui', 'task_alt', nf ? '' : `${plural(topoG.length, 'item concluído está oculto', 'itens concluídos estão ocultos')}.`);
@@ -575,6 +577,139 @@ function paginaGerenciar(info) {
   });
   if (!S.secoes.length) html += vazio('Nenhuma seção ainda', 'create_new_folder', 'Crie a primeira em “Nova seção”.');
   return html + `</section></div>`;
+}
+
+// ------------------------------------------------------------------ Google Agenda (só leitura, direto do navegador)
+// Nada da agenda vai para o Supabase. O acesso dura 1 hora; depois um toque em "Atualizar" pede de novo.
+const G = { eventos: null, carregando: false, erro: '', token: null, expira: 0, cliente: null, buscadoEm: 0 };
+const G_ESCOPO = 'https://www.googleapis.com/auth/calendar.readonly';
+const G_DIAS = 14;
+const googleId = () => ((window.PAINEL_CONFIG || {}).GOOGLE_CLIENT_ID || '').trim();
+const googleLigado = () => lerLocal('painel_google', '') === '1';
+(function lerTokenGuardado() {
+  try {
+    const t = JSON.parse(sessionStorage.getItem('painel_google_token') || 'null');
+    if (t && t.expira > Date.now() + 60000) { G.token = t.token; G.expira = t.expira; }
+  } catch (e) { /* sem armazenamento */ }
+})();
+
+function carregarScriptGoogle() {
+  if (window.google && window.google.accounts && window.google.accounts.oauth2) return Promise.resolve();
+  return new Promise((ok, erro) => {
+    const sc = document.createElement('script');
+    sc.src = 'https://accounts.google.com/gsi/client';
+    sc.async = true;
+    sc.onload = () => ok();
+    sc.onerror = () => erro(new Error('Não consegui carregar o login do Google.'));
+    document.head.appendChild(sc);
+  });
+}
+
+/** Pede o acesso (abre a janelinha do Google). Precisa vir de um toque. */
+async function conectarGoogle() {
+  if (DEMO_ATIVO) { gravarLocal('painel_google', '1'); G.token = 'demo'; G.expira = Date.now() + 3600e3; await buscarEventos(); return; }
+  G.erro = ''; G.carregando = true; desenhar();
+  try { await carregarScriptGoogle(); } catch (e) { G.carregando = false; G.erro = e.message; desenhar(); return; }
+  if (!G.cliente) {
+    G.cliente = window.google.accounts.oauth2.initTokenClient({
+      client_id: googleId(), scope: G_ESCOPO,
+      callback: (r) => {
+        if (!r || r.error || !r.access_token) { G.carregando = false; G.erro = r && r.error === 'access_denied' ? 'Você não liberou o acesso à agenda.' : 'O Google não liberou o acesso agora.'; desenhar(); return; }
+        G.token = r.access_token; G.expira = Date.now() + (Number(r.expires_in) || 3600) * 1000;
+        try { sessionStorage.setItem('painel_google_token', JSON.stringify({ token: G.token, expira: G.expira })); } catch (e) { /* sem armazenamento */ }
+        gravarLocal('painel_google', '1');
+        buscarEventos();
+      },
+      error_callback: () => { G.carregando = false; G.erro = 'A janela do Google foi fechada ou bloqueada.'; desenhar(); },
+    });
+  }
+  G.cliente.requestAccessToken({ prompt: googleLigado() ? '' : 'consent' });
+}
+
+function desconectarGoogle() {
+  const t = G.token;
+  G.token = null; G.expira = 0; G.eventos = null; G.erro = '';
+  try { sessionStorage.removeItem('painel_google_token'); localStorage.removeItem('painel_google'); } catch (e) { /* sem armazenamento */ }
+  if (t && t !== 'demo' && window.google && window.google.accounts && window.google.accounts.oauth2) window.google.accounts.oauth2.revoke(t, () => {});
+  desenhar();
+}
+
+async function gGet(caminho) {
+  const r = await fetch('https://www.googleapis.com/calendar/v3/' + caminho, { headers: { Authorization: 'Bearer ' + G.token } });
+  if (r.status === 401) { G.token = null; G.expira = 0; throw new Error('expirou'); }
+  if (!r.ok) throw new Error('Google respondeu ' + r.status);
+  return r.json();
+}
+
+/** Lê as agendas marcadas na conta e os eventos dos próximos dias. */
+async function buscarEventos() {
+  if (!G.token || G.expira < Date.now()) { G.token = null; G.carregando = false; desenhar(); return; }
+  G.carregando = true; G.erro = ''; desenhar();
+  try {
+    let eventos;
+    if (DEMO_ATIVO) eventos = window.PainelDemo.eventosGoogle();
+    else {
+      const ini = hoje(), fim = somaDias(ini, G_DIAS);
+      const lista = await gGet('users/me/calendarList?minAccessRole=reader&maxResults=50');
+      const agendas = (lista.items || []).filter((c) => c.selected !== false && !c.hidden);
+      const partes = await Promise.all(agendas.map((c) =>
+        gGet(`calendars/${encodeURIComponent(c.id)}/events?singleEvents=true&orderBy=startTime&maxResults=100&timeMin=${encodeURIComponent(ini.toISOString())}&timeMax=${encodeURIComponent(fim.toISOString())}`)
+          .then((r) => (r.items || []).filter((e) => e.status !== 'cancelled').map((e) => ({
+            titulo: e.summary || '(sem título)',
+            inicio: e.start && (e.start.dateTime || e.start.date),
+            fim: e.end && (e.end.dateTime || e.end.date),
+            diaInteiro: !!(e.start && e.start.date && !e.start.dateTime),
+            agenda: c.summaryOverride || c.summary || '',
+            cor: c.backgroundColor || '#4285F4',
+          })))
+          .catch(() => [])));
+      eventos = [].concat(...partes);
+    }
+    eventos.sort((a, b) => (paraInstante(a) - paraInstante(b)) || a.titulo.localeCompare(b.titulo));
+    G.eventos = eventos; G.buscadoEm = Date.now();
+  } catch (e) {
+    G.erro = e.message === 'expirou' ? '' : 'Não consegui ler a agenda agora.';
+  }
+  G.carregando = false;
+  desenhar();
+}
+// data só (dia inteiro) vira meia-noite local; data com hora usa o fuso que vem do Google
+function paraInstante(ev) { return ev.diaInteiro ? (paraData(ev.inicio) || new Date(0)).getTime() : new Date(ev.inicio).getTime(); }
+function diaDoEvento(ev) { const d = ev.diaInteiro ? paraData(ev.inicio) : new Date(ev.inicio); return new Date(d.getFullYear(), d.getMonth(), d.getDate()); }
+const hora = (s) => { const d = new Date(s); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+
+function cartaoGoogle(h) {
+  if (!googleId() && !DEMO_ATIVO) return '';
+  const cab = (dir) => cabecalhoCard('Google Agenda', 'event_note', '#4285F4', dir || '', `Próximos ${G_DIAS} dias, só leitura`);
+  const temToken = G.token && G.expira > Date.now();
+  if (!temToken) {
+    const texto = googleLigado()
+      ? 'O acesso à agenda dura 1 hora. Toque para ver os eventos de novo.'
+      : 'Mostra aqui os seus eventos do Google, no mesmo visual do painel. Nada é guardado no banco.';
+    return `<section class="card card-google">${cab()}<div class="g-vazio"><p>${texto}</p>${G.erro ? `<p class="g-erro">${esc(G.erro)}</p>` : ''}`
+      + `<button class="btn primary" data-act="g-conectar"${G.carregando ? ' disabled' : ''}>${mi('event_note')}${googleLigado() ? 'Atualizar agenda' : 'Conectar Google Agenda'}</button></div></section>`;
+  }
+  const dir = `<button class="ib" data-act="g-atualizar" title="Atualizar">${mi('sync')}</button>`;
+  let corpo = '';
+  if (G.carregando && !G.eventos) corpo = '<div class="g-carregando"><div class="spin"></div></div>';
+  else if (G.erro) corpo = `<p class="g-erro">${esc(G.erro)}</p>`;
+  else if (!G.eventos || !G.eventos.length) corpo = vazio('Nenhum evento nos próximos dias', 'event_available');
+  else {
+    let diaAtual = '';
+    for (const ev of G.eventos) {
+      const d = diaDoEvento(ev);
+      if (d < h) continue;
+      const k = iso(d);
+      if (k !== diaAtual) {
+        diaAtual = k;
+        const rot = difDias(d, h) === 0 ? 'Hoje' : difDias(d, h) === 1 ? 'Amanhã' : `${DIAS[diaSemana(d)].split('-')[0]}`;
+        corpo += `<div class="g-dia"><b>${rot[0].toUpperCase() + rot.slice(1)}</b><span>${pad(d.getDate())}/${pad(d.getMonth() + 1)}</span></div>`;
+      }
+      corpo += `<div class="g-ev" style="--c:${esc(ev.cor)}"><span class="g-hora">${ev.diaInteiro ? 'dia todo' : hora(ev.inicio)}</span><span class="g-barra"></span>`
+        + `<div class="g-tx"><div class="g-t">${esc(ev.titulo)}</div>${ev.agenda ? `<div class="g-ag">${esc(ev.agenda)}${ev.diaInteiro || !ev.fim ? '' : ` · até ${hora(ev.fim)}`}</div>` : ''}</div></div>`;
+    }
+  }
+  return `<section class="card card-google">${cab(dir)}${corpo}<button class="link-btn g-sair" data-act="g-desconectar">${mi('link_off')}Desconectar</button></section>`;
 }
 
 // ------------------------------------------------------------------ moldura (barra lateral, topo do celular)
@@ -634,7 +769,7 @@ function desenharNav(info) {
     if (info[id]) a.querySelector('.mi').style.color = info[id].cor;
   });
   const on = pil.querySelector('.on');
-  if (on) pil.scrollLeft = Math.max(0, on.offsetLeft - (pil.clientWidth - on.offsetWidth) / 2);
+  if (on) requestAnimationFrame(() => { pil.scrollLeft = Math.max(0, on.offsetLeft - (pil.clientWidth - on.offsetWidth) / 2); });
 }
 
 function desenhar() {
@@ -648,6 +783,8 @@ function desenhar() {
   const ativo = document.activeElement;
   const qa = ativo && ativo.dataset ? ativo.dataset.qa : null;
   const main = document.getElementById('main');
+  const rascunhos = {};
+  main.querySelectorAll('[data-qa]').forEach((e) => { if (e.value) rascunhos[e.dataset.qa] = e.value; });
   const rolagem = window.scrollY;
   let html;
   if (S.busca.trim()) html = paginaBusca(S.busca, info, h, S.ocultar);
@@ -655,6 +792,7 @@ function desenhar() {
   else if (S.pagina === 'secoes') html = paginaGerenciar(info);
   else html = paginaSecao(secao(+S.pagina), info, h, S.ocultar);
   main.innerHTML = html;
+  for (const [k, v] of Object.entries(rascunhos)) { const e = main.querySelector(`[data-qa="${k}"]`); if (e) e.value = v; }
   if (qa) { const el = main.querySelector(`[data-qa="${qa}"]`); if (el) el.focus({ preventScroll: true }); }
   destaque = 0; acabouDeMarcar = 0;
   window.scrollTo(0, rolagem);
@@ -674,6 +812,8 @@ function lerRota() {
 }
 window.addEventListener('hashchange', () => {
   lerRota();
+  const sAg = secao(+S.pagina);
+  if (sAg && sAg.tipo === 'agenda' && G.token && G.expira > Date.now() && !G.carregando && Date.now() - G.buscadoEm > 300000) setTimeout(buscarEventos, 0);
   S.busca = '';
   const b = document.getElementById('busca');
   if (b) b.value = '';
@@ -681,8 +821,17 @@ window.addEventListener('hashchange', () => {
   desenhar();
   window.scrollTo(0, 0);
 });
-const abrirLateral = () => document.body.classList.add('lat-aberta');
-const fecharLateral = () => document.body.classList.remove('lat-aberta');
+function abrirLateral() { if (!document.body.classList.contains('lat-aberta')) { document.body.classList.add('lat-aberta'); empilhar('lat'); } }
+function fecharLateral(doVoltar) {
+  if (!document.body.classList.contains('lat-aberta')) return;
+  document.body.classList.remove('lat-aberta');
+  if (doVoltar !== true) desempilharSemVoltar('lat');
+}
+// tira a entrada do histórico sem disparar navegação (o próximo "voltar" funciona normal)
+function desempilharSemVoltar(tipo) {
+  try { if (history.state && history.state.painel === tipo) { ignorarPop++; history.back(); } } catch (e) { /* sem histórico */ }
+}
+let ignorarPop = 0;
 
 function aplicarTema(t) {
   S.tema = t === 'escuro' ? 'escuro' : 'claro';
@@ -711,24 +860,38 @@ let aoFechar = null;
 function abrirDialogo(titulo, icone, corpo, montar) {
   const d = dlg();
   vezDialogo++;
+  if (!d.open) empilhar('dlg');
   d.classList.remove('fechando');
   d.innerHTML = `<form method="dialog" class="dlg-box" novalidate><div class="dlg-h">${mi(icone)}<h2>${esc(titulo)}</h2><button type="button" class="ib" data-fechar title="Fechar">${mi('close')}</button></div><div class="dlg-c">${corpo}</div></form>`;
   if (!d.open) { if (d.showModal) d.showModal(); else d.setAttribute('open', ''); }
   const form = d.querySelector('form');
+  const bloquear = (e) => { if (d.classList.contains('fechando')) { e.preventDefault(); e.stopImmediatePropagation(); } };
+  form.addEventListener('submit', bloquear, true);
+  form.addEventListener('click', bloquear, true);
   d.querySelector('[data-fechar]').addEventListener('click', fecharDialogo);
   if (montar) montar(form);
-  const primeiro = form.querySelector('[autofocus]');
-  if (primeiro && window.matchMedia && window.matchMedia('(min-width: 769px)').matches) primeiro.focus();
+  const noPc = window.matchMedia && window.matchMedia('(hover: hover) and (min-width: 769px)').matches;
+  const primeiro = form.querySelector(noPc ? '[autofocus], [data-foco-pc]' : '[autofocus]');
+  if (primeiro) primeiro.focus();
 }
 let vezDialogo = 0;
-function fecharDialogo() {
+// "Voltar" do celular: cada folha ou menu aberto ganha uma entrada no histórico
+function empilhar(tipo) { try { history.pushState({ painel: tipo }, '', location.href); } catch (e) { /* sem histórico */ } }
+window.addEventListener('popstate', () => {
+  if (ignorarPop > 0) { ignorarPop--; return; }
+  if (dlg().open) { fecharDialogo(true); return; }
+  if (document.body.classList.contains('lat-aberta')) fecharLateral(true);
+});
+function fecharDialogo(doVoltar) {
   const d = dlg();
+  if (doVoltar !== true && d.open) desempilharSemVoltar('dlg');
   const minha = ++vezDialogo;
   const terminar = () => {
     if (minha !== vezDialogo) return; // outro diálogo abriu no meio
     d.classList.remove('fechando');
     if (d.open) { if (d.close) d.close(); else d.removeAttribute('open'); }
     d.innerHTML = '';
+    if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches && document.activeElement && document.activeElement.blur) document.activeElement.blur();
     if (aoFechar) { const f = aoFechar; aoFechar = null; f(); }
   };
   if (d.open && animar()) { d.classList.add('fechando'); setTimeout(terminar, 150); } else terminar();
@@ -764,10 +927,11 @@ function dialogoItem(o) {
       const noFoco = S.foco.includes(it._k);
       b += `<button type="button" class="chip-b foco" data-r="foco">${mi('bolt')}${noFoco ? 'Tirar do foco' : 'Pôr no foco'}</button>`;
     }
-    b += `<button type="button" class="chip-b" data-r="hoje">${mi('event')}Hoje</button><button type="button" class="chip-b" data-r="amanha">${mi('event')}Amanhã</button><button type="button" class="chip-b" data-r="segunda">${mi('event')}Segunda</button>`;
+    b += (it.paiK ? '' : `<button type="button" class="chip-b" data-r="sub">${mi('subdirectory_arrow_right')}Subtópico</button>`)
+      + `<button type="button" class="chip-b" data-r="subir" title="Subir na lista">${mi('arrow_upward')}Subir</button><button type="button" class="chip-b" data-r="descer" title="Descer na lista">${mi('arrow_downward')}Descer</button>`;
+    b += `</div><div class="dlg-rap-h">Data</div><div class="rapido"><button type="button" class="chip-b" data-r="hoje">${mi('event')}Hoje</button><button type="button" class="chip-b" data-r="amanha">${mi('event')}Amanhã</button><button type="button" class="chip-b" data-r="segunda">${mi('event')}Segunda</button>`;
     if (it.data) b += `<button type="button" class="chip-b" data-r="semdata">${mi('event_busy')}Sem data</button>`;
-    b += `</div><div class="rapido mov"><button type="button" class="btn sm" data-r="subir">${mi('arrow_upward')}Subir</button><button type="button" class="btn sm" data-r="descer">${mi('arrow_downward')}Descer</button>`
-      + (it.paiK ? '' : `<button type="button" class="btn sm" data-r="sub">${mi('subdirectory_arrow_right')}Subtópico</button>`) + `</div>`;
+    b += `</div>`;
     return b;
   })() : '';
   const ctx = (!it && pai) ? `<div class="dlg-ctx">${mi('subdirectory_arrow_right')}Subtópico de <b>${esc(pai.titulo)}</b></div>` : '';
@@ -786,7 +950,7 @@ function dialogoItem(o) {
     </div>
     <label class="campo"><span>Notas</span><textarea name="notas" rows="3" placeholder="Detalhes, links, próximos passos…">${esc(it ? it.notas || '' : '')}</textarea></label>`;
   const corpo = `${rapidas}${ctx}
-    <label class="campo"><span>Título</span><input type="text" name="titulo" value="${esc(it ? it.titulo : '')}" placeholder="O que precisa ser feito?" autocomplete="off" autofocus></label>
+    <label class="campo"><span>Título</span><input type="text" name="titulo" value="${esc(it ? it.titulo : '')}" placeholder="O que precisa ser feito?" autocomplete="off" enterkeyhint="done"${it ? ' data-foco-pc' : ' autofocus'}></label>
     ${novoSimples ? campoSecao + `<details class="det"><summary>${mi('tune')}Data, grupo e notas</summary><div class="det-c">${detalhes}</div></details>` : detalhes}
     <div class="erro" hidden></div>
     <div class="confirma" hidden></div>
@@ -914,9 +1078,7 @@ function dialogoFoco() {
     f.addEventListener('submit', (e) => {
       e.preventDefault();
       const marcados = [...f.querySelectorAll('input[type=checkbox]:checked')].map((c) => +c.value);
-      // mantém no foco o que já estava e não aparece na lista (ex.: itens concluídos)
-      const naLista = new Set([...f.querySelectorAll('input[type=checkbox]')].map((c) => +c.value));
-      S.foco = S.foco.filter((k) => !naLista.has(k)).concat(marcados);
+      S.foco = marcados;
       focoSalvar();
       metaSet(REVISAO, iso(segundaDaSemana(h)));
       fecharDialogo();
@@ -929,7 +1091,7 @@ function dialogoFoco() {
 function dialogoSecao(secId) {
   const s = secId ? secao(secId) : null;
   const tipos = Object.keys(TIPOS);
-  const corpo = `<label class="campo"><span>Nome</span><input type="text" name="nome" value="${esc(s ? s.nome : '')}" placeholder="Ex.: Objetivo 3: Saúde" autocomplete="off" autofocus></label>
+  const corpo = `<label class="campo"><span>Nome</span><input type="text" name="nome" value="${esc(s ? s.nome : '')}" placeholder="Ex.: Objetivo 3: Saúde" autocomplete="off" data-foco-pc></label>
     <label class="campo"><span>Descrição (opcional)</span><input type="text" name="desc" value="${esc(s ? s.descricao || '' : '')}" placeholder="Uma linha sobre esta seção"></label>
     <label class="campo"><span>Tipo</span><select name="tipo">${tipos.map((t) => `<option value="${t}"${(s ? s.tipo : 'normal') === t ? ' selected' : ''}>${TIPOS[t].rotulo}</option>`).join('')}</select>
     <small class="ajuda">Rotina: itens voltam toda segunda. Ideias: lista estacionada, sem pressa.</small></label>
@@ -1006,10 +1168,28 @@ function moverSecao(secId, direcao) {
 }
 
 // ------------------------------------------------------------------ cliques e teclas
+let eventosLigados = false;
+// campos da moldura (recriada a cada entrada)
+function ligarMoldura() {
+  const busca = document.getElementById('busca');
+  busca.addEventListener('input', () => { S.busca = busca.value; desenhar(); });
+  busca.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); fecharLateral(); busca.blur(); } });
+  document.getElementById('ocultar').addEventListener('change', (e) => {
+    S.ocultar = e.target.checked; gravarLocal('painel_ocultar', S.ocultar ? '1' : '0'); desenhar();
+  });
+}
 function ligarEventos() {
   const app = document.getElementById('app');
   app.addEventListener('click', (e) => {
     const nav = e.target.closest('[data-nav]');
+    if (nav && document.body.classList.contains('lat-aberta') && history.state && history.state.painel === 'lat') {
+      e.preventDefault();
+      document.body.classList.remove('lat-aberta');
+      const alvo = '#/' + (nav.dataset.nav === 'visao' ? '' : nav.dataset.nav);
+      location.replace(alvo);
+      if (location.hash === alvo || (alvo === '#/' && (location.hash === '' || location.hash === '#/'))) { S.busca = ''; document.getElementById('busca').value = ''; desenhar(); }
+      return;
+    }
     if (nav) {
       // mesmo endereço: o hashchange não dispara, então desenha aqui
       const alvo = '#/' + (nav.dataset.nav === 'visao' ? '' : nav.dataset.nav);
@@ -1041,13 +1221,15 @@ function ligarEventos() {
       case 'subir': case 'descer': if (moverItem(it, act === 'subir' ? -1 : 1)) desenhar(); break;
       case 'novo': fecharLateral(); dialogoItem({ secaoId: b.dataset.sec ? +b.dataset.sec : (/^\d+$/.test(S.pagina) ? +S.pagina : null) }); break;
       case 'foco': dialogoFoco(); break;
-      case 'ir-prazos': { const c = document.getElementById('prazos'); if (c) c.scrollIntoView({ behavior: animar() ? 'smooth' : 'auto', block: 'start' }); break; }
       case 'semana-fechar': metaSet(REVISAO, iso(segundaDaSemana(hoje()))); desenhar(); break;
       case 'editar-secao': dialogoSecao(+b.dataset.sec); break;
       case 'nova-secao': dialogoSecao(null); break;
       case 'excluir-secao': dialogoExcluirSecao(+b.dataset.sec); break;
       case 'sec-subir': case 'sec-descer': moverSecao(+b.closest('[data-sec]').dataset.sec, act === 'sec-subir' ? -1 : 1); desenhar(); break;
       case 'tema': trocarTema(S.tema === 'claro' ? 'escuro' : 'claro'); break;
+      case 'g-conectar': conectarGoogle(); break;
+      case 'g-atualizar': buscarEventos(); break;
+      case 'g-desconectar': desconectarGoogle(); break;
       case 'abrir-lateral': abrirLateral(); break;
       case 'fechar-lateral': fecharLateral(); break;
       case 'sair': sair(); break;
@@ -1075,26 +1257,38 @@ function ligarEventos() {
   });
 
   document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && document.body.classList.contains('lat-aberta')) { fecharLateral(); return; }
     if (!S.pronto || dlg().open || e.ctrlKey || e.metaKey || e.altKey) return;
     const alvo = e.target;
     if (alvo && (alvo.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(alvo.tagName))) return;
     if (e.key === 'n' || e.key === 'N') { e.preventDefault(); dialogoItem({ secaoId: /^\d+$/.test(S.pagina) ? +S.pagina : null }); }
     else if (e.key === '/') { e.preventDefault(); const b = document.getElementById('busca'); if (window.innerWidth <= 768) abrirLateral(); b.focus(); }
   });
-  const busca = document.getElementById('busca');
-  busca.addEventListener('input', () => { S.busca = busca.value; desenhar(); });
-  busca.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); fecharLateral(); busca.blur(); } });
-  document.getElementById('ocultar').addEventListener('change', (e) => {
-    S.ocultar = e.target.checked; gravarLocal('painel_ocultar', S.ocultar ? '1' : '0'); desenhar();
-  });
+  // celular: o + flutuante some ao rolar para baixo e volta ao rolar para cima
+  let ultimoY = window.scrollY;
+  window.addEventListener('scroll', () => {
+    const y = window.scrollY, fab = document.querySelector('.fab');
+    if (!fab) return;
+    if (y > ultimoY + 6 && y > 80) fab.classList.add('some');
+    else if (y < ultimoY - 6 || y < 80) fab.classList.remove('some');
+    ultimoY = y;
+  }, { passive: true });
 
   // voltou para a aba depois de um tempo: busca o que mudou em outro aparelho
   document.addEventListener('visibilitychange', async () => {
     if (document.visibilityState !== 'visible' || !S.pronto) return;
     if (Date.now() - S.carregadoEm < 60000 || pendentes > 0 || dlg().open) return;
-    try { await fila; if (pendentes === 0 && !dlg().open) { await carregar(); desenhar(); } } catch (e) { console.warn(e); }
+    try { await fila; if (pendentes === 0 && !dlg().open) { const v = mudancas; if (await carregar(v) !== false) desenhar(); } } catch (e) { console.warn(e); }
   });
 }
+
+let diaVisto = iso(hoje());
+setInterval(() => {
+  if (!S.pronto || iso(hoje()) === diaVisto) return;
+  diaVisto = iso(hoje());
+  resetarRotinaSePreciso();
+  if (!dlg().open) desenhar();
+}, 60000);
 
 function trocarTema(t) {
   aplicarTema(t);
@@ -1106,7 +1300,7 @@ const ESQUELETO = '<div class="esqueleto" aria-label="Carregando"><div class="sk
 
 // ------------------------------------------------------------------ entrar / sair
 function telaEntrada(msg) {
-  document.getElementById('app').innerHTML = `<div class="entrada"><div class="entrada-logo">${mi('check')}</div><h1>Painel</h1><p>Entre com o seu e-mail e senha</p>
+  document.getElementById('app').innerHTML = `<div class="entrada"><div class="entrada-logo">${mi('dashboard')}</div><h1>Painel</h1><p>Entre com o seu e-mail e senha</p>
     <form class="entrada-card" id="form-entrar">
       <label class="campo"><span>E-mail</span><input type="email" name="email" autocomplete="username" required></label>
       <label class="campo"><span>Senha</span><input type="password" name="senha" autocomplete="current-password" required></label>
@@ -1132,8 +1326,9 @@ function telaEntrada(msg) {
 
 async function sair() {
   if (pendentes > 0) { toast('Espere terminar de salvar.', 'sync'); return; }
-  await sb.auth.signOut();
+  fecharLateral();
   S.pronto = false;
+  await sb.auth.signOut();
   telaEntrada();
 }
 
@@ -1151,7 +1346,8 @@ async function iniciarPainel() {
   S.ocultar = lerLocal('painel_ocultar', '0') === '1';
   lerRota();
   document.getElementById('app').innerHTML = moldura();
-  ligarEventos();
+  if (!eventosLigados) { eventosLigados = true; ligarEventos(); }
+  ligarMoldura();
   S.pronto = true;
   desenhar();
 }
@@ -1159,7 +1355,7 @@ async function iniciarPainel() {
 async function iniciar() {
   const cfg = window.PAINEL_CONFIG || {};
   const demo = window.PAINEL_DEMO === true || /[?&]demo\b/.test(location.search);
-  if (demo && window.PainelDemo) sb = window.PainelDemo.cliente();
+  if (demo && window.PainelDemo) { sb = window.PainelDemo.cliente(); DEMO_ATIVO = true; }
   else {
     if (!cfg.SUPABASE_URL || !cfg.SUPABASE_KEY || /COLE_AQUI/.test(cfg.SUPABASE_KEY)) {
       document.getElementById('app').innerHTML = `<div class="entrada"><div class="entrada-logo erro-logo">${mi('settings')}</div><h1>Falta configurar</h1><p>Abra o arquivo <b>config.js</b> e cole a chave pública do Supabase.</p></div>`;
@@ -1170,6 +1366,9 @@ async function iniciar() {
     });
   }
   const { data } = await sb.auth.getSession();
+  if (sb.auth.onAuthStateChange) sb.auth.onAuthStateChange((evento) => {
+    if (evento === 'SIGNED_OUT' && S.pronto) { S.pronto = false; fecharDialogo(); telaEntrada('Sua sessão terminou. Entre de novo.'); }
+  });
   if (data && data.session) iniciarPainel();
   else telaEntrada();
 }

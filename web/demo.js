@@ -92,8 +92,9 @@
         return { data: q.unico ? Object.assign({}, l) : [Object.assign({}, l)], error: null };
       }
       if (q.op === 'update') {
-        for (const x of t) if (casa(x, q.filtros)) Object.assign(x, q.linha);
-        return { data: null, error: null };
+        const mudou = [];
+        for (const x of t) if (casa(x, q.filtros)) { Object.assign(x, q.linha); mudou.push({ id: x.id }); }
+        return { data: q.retornar ? mudou : null, error: null };
       }
       if (q.op === 'upsert') {
         const k = chave[q.tabela];
@@ -130,5 +131,14 @@
       },
     };
   }
-  window.PainelDemo = { cliente, base };
+  function eventosGoogle() {
+    const em = (dias, h, m) => { const x = new Date(); x.setDate(x.getDate() + dias); x.setHours(h, m, 0, 0); return x.toISOString(); };
+    return [
+      { titulo: 'Reunião da equipe', inicio: em(0, 9, 0), fim: em(0, 10, 0), diaInteiro: false, agenda: 'Trabalho', cor: '#039BE5' },
+      { titulo: 'Aula de circuitos', inicio: em(1, 19, 0), fim: em(1, 22, 30), diaInteiro: false, agenda: 'Estudos', cor: '#8E24AA' },
+      { titulo: 'Feriado', inicio: dataRel(3), fim: dataRel(4), diaInteiro: true, agenda: 'Feriados no Brasil', cor: '#0B8043' },
+      { titulo: 'Revisar o painel', inicio: em(6, 14, 30), fim: em(6, 14, 45), diaInteiro: false, agenda: 'Pessoal', cor: '#F4511E' },
+    ];
+  }
+  window.PainelDemo = { cliente, base, eventosGoogle };
 })();

@@ -336,7 +336,7 @@ dialog::backdrop { background: var(--overlay); }
 .dlg-danger b { display: block; font-weight: 600; margin-bottom: 2px; }
 .dlg-danger span { color: var(--text-2); font-size: 13.5px; }
 .confirma { display: flex; flex-direction: column; gap: 12px; }
-.dlg-rap-h { font-size: 11px; font-weight: 600; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); margin-bottom: -6px; }
+.dlg-rap-h { font-size: 13px; font-weight: 500; color: var(--text-2); margin-bottom: -6px; }
 .rapido { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip-b { display: inline-flex; align-items: center; gap: 5px; min-height: 36px; padding: 0 12px 0 10px; border-radius: 999px;
   background: var(--surface-2); border: 1px solid var(--border); font-size: 13px; font-weight: 550; color: var(--text); }
@@ -440,7 +440,7 @@ html[data-tema="escuro"] input[type=date]::-webkit-calendar-picker-indicator { f
   .dlg-h { padding: 18px 16px 2px 18px; }
   .duas { grid-template-columns: 1fr; }
   .chip-b { min-height: 42px; padding: 0 14px 0 12px; }
-  .campo input, .campo select, .campo textarea, .busca input, .qa input { font-size: 16px; } /* evita zoom no iPhone */
+  .campo input[type=text], .campo input[type=email], .campo input[type=password], .campo input[type=date], .campo select, .campo textarea, .busca input, .qa input { font-size: 16px; } /* evita zoom no iPhone */
   #toasts { left: 12px; right: 12px; bottom: calc(86px + env(safe-area-inset-bottom)); align-items: center; }
 }
 
@@ -482,16 +482,6 @@ html[data-tema="escuro"] input[type=date]::-webkit-calendar-picker-indicator { f
 @keyframes sk { from { background-position: 100% 0; } to { background-position: -100% 0; } }
 
 /* ---------- fase 2: detalhes que ajudam ---------- */
-/* situação do dia (atrasados / para hoje) */
-.sit { display: inline-flex; align-items: center; gap: 8px; margin-top: 12px; padding: 7px 12px 7px 10px; border-radius: 999px;
-  border: 1px solid var(--border); background: var(--surface); box-shadow: var(--shadow-xs); font-size: 13px; font-weight: 600; color: var(--text-2); }
-.sit:hover { border-color: var(--border-strong); }
-.sit > .mi { font-size: 17px; color: var(--muted); }
-.sit i { font-style: normal; color: var(--muted); font-weight: 400; }
-.sit-a { color: var(--danger-text); }
-.sit-h { color: var(--warn-text); }
-.sit .sit-seta { font-size: 16px; color: var(--muted); }
-
 /* concluídos recolhidos no fim de cada grupo */
 .feitos { margin: 2px 0 0; }
 .feitos > summary { list-style: none; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; padding: 6px 10px; margin: 2px 0;
@@ -521,7 +511,6 @@ html[data-tema="escuro"] input[type=date]::-webkit-calendar-picker-indicator { f
 
 @media (max-width: 768px) {
   .sh-faixa { padding: 14px; border-radius: 16px; }
-  .sit { margin-top: 10px; }
   .mini { min-height: 36px; padding: 0 14px; font-size: 13.5px; }
   .feitos > summary { padding: 9px 10px; }
 }
@@ -591,3 +580,16 @@ html[data-tema="escuro"] input[type=date]::-webkit-calendar-picker-indicator { f
 .g-t { font-size: 14.5px; font-weight: 500; overflow-wrap: anywhere; }
 .g-ag { font-size: 12.5px; color: var(--muted); margin-top: 1px; }
 .g-sair { align-self: flex-end; color: var(--muted); margin-top: 4px; }
+
+/* ---------- rodada 3 ---------- */
+.g-info { margin: 0; color: var(--text-2); font-size: 13px; }
+.g-girando { display: inline-grid; place-items: center; width: 36px; height: 36px; }
+.g-girando .spin { width: 18px; height: 18px; border-width: 2px; }
+.card-google .g-atu { width: 36px; height: 36px; }
+.datas-rap { margin-top: 2px; }
+@media (max-width: 768px) {
+  .card-google .g-atu, .g-girando { width: 44px; height: 44px; }
+  .mini { min-height: 44px; }
+  body:has(dialog[open]) { overflow: hidden; }
+  body:has(#main input:focus) .fab { opacity: 0; pointer-events: none; }
+}

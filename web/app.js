@@ -108,6 +108,7 @@ let sb = null;
 let DEMO_ATIVO = false;
 let destaque = 0;       // item recém-criado: pisca uma vez na lista
 let acabouDeMarcar = 0; // item recém-marcado: anima o check
+const recemMarcados = new Set(); // ficam no lugar um instante antes de ir para "concluídos"
 let proxK = 1;
 const porK = new Map();
 
@@ -241,8 +242,14 @@ function criarItemNoBanco(it) {
   gravar(async () => {
     const pai = it.paiK ? porK.get(it.paiK) : null;
     if (pai && !(pai.id > 0)) return null;
-    const r = checar(await sb.from('itens').insert(linhaItem(it)).select().single());
-    it.id = r.data.id;
+    try {
+      const r = checar(await sb.from('itens').insert(linhaItem(it)).select().single());
+      it.id = r.data.id;
+    } catch (e) {
+      S.itens = S.itens.filter((x) => x !== it && x.paiK !== it._k);
+      desenhar();
+      throw e;
+    }
     return null;
   });
 }
@@ -333,7 +340,7 @@ async function carregar(versao) {
     sb.from('meta').select('*'),
   ]);
   for (const r of [a, b, c]) checar(r);
-  if (versao != null && (versao !== mudancas || pendentes > 0)) return false; // algo mudou enquanto buscava
+  if (versao != null && (versao !== mudancas || pendentes > 0 || dlg().open)) return false; // algo mudou enquanto buscava
   porK.clear();
   S.secoes = a.data.map((s) => Object.assign({}, s));
   const itens = b.data.map((i) => novoK(Object.assign({}, i, {
@@ -409,7 +416,7 @@ function listaHTML(itens, h, ocultar, o) {
       bloco += linhaHTML(f, h, { filho: true, mover: op.mover, info: inf });
     }
     // nas seções, os concluídos ficam numa lista que abre e fecha, no fim do grupo
-    if (op.recolher && it.feito && it._k !== acabouDeMarcar) { feitos += bloco; nf++; } else { html += bloco; n++; }
+    if (op.recolher && it.feito && !recemMarcados.has(it._k)) { feitos += bloco; nf++; } else { html += bloco; n++; }
   }
   if (nf) {
     const aberto = S.abertos.has(op.recolher);
@@ -424,7 +431,7 @@ function cabecalhoCard(titulo, icone, cor, direita, sub) {
 }
 const vazio = (texto, icone, sub) => `<div class="empty">${mi(icone || 'check_circle')}<div><b>${esc(texto)}</b>${sub ? `<span>${sub}</span>` : ''}</div></div>`;
 const addRapido = (chave, secaoId, sub, placeholder) =>
-  `<label class="qa">${mi('add')}<input type="text" enterkeyhint="done" autocomplete="off" data-qa="${chave}" data-sec="${secaoId}" data-sub="${esc(sub == null ? '' : sub)}" placeholder="${esc(placeholder)}"></label>`;
+  `<label class="qa">${mi('add')}<input type="text" enterkeyhint="done" autocomplete="off" data-qa="${esc(chave)}" data-sec="${secaoId}" data-sub="${esc(sub == null ? '' : sub)}" placeholder="${esc(placeholder)}"></label>`;
 function anel(pct, tam, traco, cor, texto, sub) {
   const p = Math.max(0, Math.min(1, pct)) * 100;
   return `<div class="ring" style="--s:${tam}px;--w:${traco}px;--p:${p.toFixed(1)};--rc:${cor}"><div class="ring-c"><b>${esc(texto)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</div></div>`;
@@ -492,7 +499,7 @@ function paginaInicio(info, h, ocultar) {
   for (const i of atrasados.concat(proximos)) if (!repetido(i, unicos)) unicos.push(i);
   const nAtr = unicos.filter((i) => paraData(i.data) < h).length;
   const dir = nAtr ? `<span class="count c-danger">${nAtr} atrasado${nAtr > 1 ? 's' : ''}</span>` : (unicos.length ? `<span class="count">${unicos.length}</span>` : '');
-  html += `<section class="card" id="prazos">` + cabecalhoCard('Próximos 7 dias', 'event_upcoming', '#0EA5E9', dir, `Até ${DIAS_CURTOS[diaSemana(fim7)]}, ${pad(fim7.getDate())}/${pad(fim7.getMonth() + 1)}`);
+  html += `<section class="card">` + cabecalhoCard('Próximos 7 dias', 'event_upcoming', '#0EA5E9', dir, `Até ${DIAS_CURTOS[diaSemana(fim7)]}, ${pad(fim7.getDate())}/${pad(fim7.getMonth() + 1)}`);
   if (unicos.length) for (const it of unicos) html += linhaHTML(it, h, { mover: false, sub: false, info: info[it.secao_id], nomeSecao: nomeSec(it) });
   else html += `<div class="home-livre">Nenhum outro prazo nesta semana.</div>`;
   html += `</section></div>`;
@@ -515,10 +522,9 @@ function paginaSecao(sec, info, h, ocultar) {
   let desc = sec.descricao || (ideia ? 'estacionado' : '');
   let html = `<div class="pagina"><div class="sh sh-faixa${ideia ? ' sh-ideia' : ''}" style="--c:${inf.cor}"><div class="sh-l"><div class="sh-ic">${mi(inf.icone)}</div><div><h1>${esc(sec.nome)}</h1>`
     + (desc ? `<p>${esc(desc[0].toUpperCase() + desc.slice(1))}</p>` : '')
-    + `<div class="chips">${chips.join('')}</div></div></div><div class="sh-r">${ideia ? '' : anel(pct, 72, 7, inf.cor, `${Math.round(pct * 100)}%`, `${f} de ${t}`)}</div></div>`;
+    + `<div class="chips">${chips.join('')}</div></div></div><div class="sh-r">${ideia || sec.tipo === 'agenda' ? '' : anel(pct, 72, 7, inf.cor, `${Math.round(pct * 100)}%`, `${f} de ${t}`)}</div></div>`;
   html += `<div class="acoes"><button class="btn primary" data-act="novo" data-sec="${sec.id}">${mi('add')}Novo item</button><button class="btn" data-act="editar-secao" data-sec="${sec.id}">${mi('tune')}Editar seção</button></div>`;
   if (ideia) html += `<div class="banner">${mi('lightbulb')}<div><b>Ideias estacionadas.</b> Sem prazo e sem pressa. Quando uma virar prioridade, abra o item (${mi('more_horiz', 'inl')}) e mova para outra seção.</div></div>`;
-  if (sec.tipo === 'agenda') html += cartaoGoogle(h);
   if (sec.tipo === 'rotina') html += `<div class="banner b-teal">${mi('autorenew')}<div><b>Rotina semanal.</b> Os itens voltam a ficar pendentes sozinhos toda segunda-feira.</div></div>`;
 
   const grupos = new Map();
@@ -538,10 +544,11 @@ function paginaSecao(sec, info, h, ocultar) {
     if (lst.length && n === 0) html += vazio('Tudo concluído aqui', 'task_alt', nf ? '' : `${plural(topoG.length, 'item concluído está oculto', 'itens concluídos estão ocultos')}.`);
     else if (!lst.length) html += vazio('Nada por aqui ainda', inf.icone, 'Escreva abaixo e tecle Enter para adicionar o primeiro item.');
     html += lh;
-    html += addRapido(`s${sec.id}g${gi}`, sec.id, nomeG, ideia ? 'Anotar uma ideia e teclar Enter' : 'Adicionar item e teclar Enter');
+    html += addRapido(`s${sec.id}|${nomeG || ''}`, sec.id, nomeG, ideia ? 'Anotar uma ideia e teclar Enter' : 'Adicionar item e teclar Enter');
     html += `</section>`;
     gi++;
   }
+  if (sec.tipo === 'agenda') html += cartaoGoogle(h);
   return html + `</div>`;
 }
 
@@ -605,15 +612,18 @@ function carregarScriptGoogle() {
   });
 }
 
-/** Pede o acesso (abre a janelinha do Google). Precisa vir de um toque. */
-async function conectarGoogle() {
-  if (DEMO_ATIVO) { gravarLocal('painel_google', '1'); G.token = 'demo'; G.expira = Date.now() + 3600e3; await buscarEventos(); return; }
-  G.erro = ''; G.carregando = true; desenhar();
-  try { await carregarScriptGoogle(); } catch (e) { G.carregando = false; G.erro = e.message; desenhar(); return; }
-  if (!G.cliente) {
-    G.cliente = window.google.accounts.oauth2.initTokenClient({
+// o script do Google é carregado quando o cartão aparece, para o toque em "Conectar" abrir a janela na hora
+// (o Safari do iPhone bloqueia a janela se ela abrir depois de uma espera)
+function prepararGoogle() {
+  if (G.cliente || G.preparando || DEMO_ATIVO || !googleId()) return;
+  G.preparando = true;
+  carregarScriptGoogle().then(criarClienteGoogle).catch(() => { G.erroScript = true; }).finally(() => { G.preparando = false; });
+}
+function criarClienteGoogle() {
+  if (G.cliente || !(window.google && window.google.accounts && window.google.accounts.oauth2)) return;
+  G.cliente = window.google.accounts.oauth2.initTokenClient({
       client_id: googleId(), scope: G_ESCOPO,
-      callback: (r) => {
+    callback: (r) => {
         if (!r || r.error || !r.access_token) { G.carregando = false; G.erro = r && r.error === 'access_denied' ? 'Você não liberou o acesso à agenda.' : 'O Google não liberou o acesso agora.'; desenhar(); return; }
         G.token = r.access_token; G.expira = Date.now() + (Number(r.expires_in) || 3600) * 1000;
         try { sessionStorage.setItem('painel_google_token', JSON.stringify({ token: G.token, expira: G.expira })); } catch (e) { /* sem armazenamento */ }
@@ -621,9 +631,23 @@ async function conectarGoogle() {
         buscarEventos();
       },
       error_callback: () => { G.carregando = false; G.erro = 'A janela do Google foi fechada ou bloqueada.'; desenhar(); },
-    });
+  });
+}
+
+/** Pede o acesso (abre a janelinha do Google). Roda direto no toque, sem esperar nada antes. */
+function conectarGoogle() {
+  if (DEMO_ATIVO) { gravarLocal('painel_google', '1'); G.token = 'demo'; G.expira = Date.now() + 3600e3; buscarEventos(); return; }
+  G.erro = '';
+  if (!G.cliente) {
+    if (G.erroScript) G.erro = 'Não consegui carregar o login do Google. Confira a internet e recarregue.';
+    else G.info = 'Carregando o Google… toque de novo em um instante.';
+    prepararGoogle();
+    desenhar();
+    return;
   }
+  G.carregando = true;
   G.cliente.requestAccessToken({ prompt: googleLigado() ? '' : 'consent' });
+  desenhar();
 }
 
 function desconectarGoogle() {
@@ -636,7 +660,7 @@ function desconectarGoogle() {
 
 async function gGet(caminho) {
   const r = await fetch('https://www.googleapis.com/calendar/v3/' + caminho, { headers: { Authorization: 'Bearer ' + G.token } });
-  if (r.status === 401) { G.token = null; G.expira = 0; throw new Error('expirou'); }
+  if (r.status === 401) { G.token = null; G.expira = 0; try { sessionStorage.removeItem('painel_google_token'); } catch (e) { /* sem armazenamento */ } throw new Error('expirou'); }
   if (!r.ok) throw new Error('Google respondeu ' + r.status);
   return r.json();
 }
@@ -651,7 +675,8 @@ async function buscarEventos() {
     else {
       const ini = hoje(), fim = somaDias(ini, G_DIAS);
       const lista = await gGet('users/me/calendarList?minAccessRole=reader&maxResults=50');
-      const agendas = (lista.items || []).filter((c) => c.selected !== false && !c.hidden);
+      const agendas = (lista.items || []).filter((c) => (c.selected || c.primary) && !c.hidden);
+      let falhas = 0;
       const partes = await Promise.all(agendas.map((c) =>
         gGet(`calendars/${encodeURIComponent(c.id)}/events?singleEvents=true&orderBy=startTime&maxResults=100&timeMin=${encodeURIComponent(ini.toISOString())}&timeMax=${encodeURIComponent(fim.toISOString())}`)
           .then((r) => (r.items || []).filter((e) => e.status !== 'cancelled').map((e) => ({
@@ -662,8 +687,9 @@ async function buscarEventos() {
             agenda: c.summaryOverride || c.summary || '',
             cor: c.backgroundColor || '#4285F4',
           })))
-          .catch(() => [])));
+          .catch((e) => { if (e.message === 'expirou') throw e; falhas++; return []; })));
       eventos = [].concat(...partes);
+      G.aviso = falhas ? `${plural(falhas, 'agenda não carregou', 'agendas não carregaram')}.` : '';
     }
     eventos.sort((a, b) => (paraInstante(a) - paraInstante(b)) || a.titulo.localeCompare(b.titulo));
     G.eventos = eventos; G.buscadoEm = Date.now();
@@ -682,32 +708,41 @@ function cartaoGoogle(h) {
   if (!googleId() && !DEMO_ATIVO) return '';
   const cab = (dir) => cabecalhoCard('Google Agenda', 'event_note', '#4285F4', dir || '', `Próximos ${G_DIAS} dias, só leitura`);
   const temToken = G.token && G.expira > Date.now();
+  if (temToken && G.eventos == null && !G.carregando && !G.erro) setTimeout(buscarEventos, 0);
   if (!temToken) {
+    setTimeout(prepararGoogle, 0);
     const texto = googleLigado()
       ? 'O acesso à agenda dura 1 hora. Toque para ver os eventos de novo.'
       : 'Mostra aqui os seus eventos do Google, no mesmo visual do painel. Nada é guardado no banco.';
-    return `<section class="card card-google">${cab()}<div class="g-vazio"><p>${texto}</p>${G.erro ? `<p class="g-erro">${esc(G.erro)}</p>` : ''}`
+    return `<section class="card card-google">${cab()}<div class="g-vazio"><p>${texto}</p>${G.erro ? `<p class="g-erro">${esc(G.erro)}</p>` : ''}${G.info && !G.cliente ? `<p class="g-info">${esc(G.info)}</p>` : ''}`
       + `<button class="btn primary" data-act="g-conectar"${G.carregando ? ' disabled' : ''}>${mi('event_note')}${googleLigado() ? 'Atualizar agenda' : 'Conectar Google Agenda'}</button></div></section>`;
   }
-  const dir = `<button class="ib" data-act="g-atualizar" title="Atualizar">${mi('sync')}</button>`;
+  const dir = G.carregando ? '<span class="g-girando"><span class="spin"></span></span>' : `<button class="ib g-atu" data-act="g-atualizar" title="Atualizar" aria-label="Atualizar agenda">${mi('sync')}</button>`;
   let corpo = '';
   if (G.carregando && !G.eventos) corpo = '<div class="g-carregando"><div class="spin"></div></div>';
   else if (G.erro) corpo = `<p class="g-erro">${esc(G.erro)}</p>`;
   else if (!G.eventos || !G.eventos.length) corpo = vazio('Nenhum evento nos próximos dias', 'event_available');
   else {
-    let diaAtual = '';
+    let diaAtual = '', n = 0;
     for (const ev of G.eventos) {
-      const d = diaDoEvento(ev);
-      if (d < h) continue;
+      let d = diaDoEvento(ev);
+      if (d < h) {
+        const fim = ev.fim ? (ev.diaInteiro ? paraData(ev.fim) : new Date(ev.fim)) : null;
+        if (!fim || fim <= h) continue;
+        d = h; // começou antes e ainda está acontecendo
+      }
+      n++;
       const k = iso(d);
       if (k !== diaAtual) {
         diaAtual = k;
         const rot = difDias(d, h) === 0 ? 'Hoje' : difDias(d, h) === 1 ? 'Amanhã' : `${DIAS[diaSemana(d)].split('-')[0]}`;
         corpo += `<div class="g-dia"><b>${rot[0].toUpperCase() + rot.slice(1)}</b><span>${pad(d.getDate())}/${pad(d.getMonth() + 1)}</span></div>`;
       }
-      corpo += `<div class="g-ev" style="--c:${esc(ev.cor)}"><span class="g-hora">${ev.diaInteiro ? 'dia todo' : hora(ev.inicio)}</span><span class="g-barra"></span>`
+      corpo += `<div class="g-ev" style="--c:${esc(ev.cor)}"><span class="g-hora">${ev.diaInteiro ? 'Dia todo' : hora(ev.inicio)}</span><span class="g-barra"></span>`
         + `<div class="g-tx"><div class="g-t">${esc(ev.titulo)}</div>${ev.agenda ? `<div class="g-ag">${esc(ev.agenda)}${ev.diaInteiro || !ev.fim ? '' : ` · até ${hora(ev.fim)}`}</div>` : ''}</div></div>`;
     }
+    if (!n) corpo = vazio('Nenhum evento nos próximos dias', 'event_available');
+    if (G.aviso) corpo += `<p class="g-erro">${esc(G.aviso)}</p>`;
   }
   return `<section class="card card-google">${cab(dir)}${corpo}<button class="link-btn g-sair" data-act="g-desconectar">${mi('link_off')}Desconectar</button></section>`;
 }
@@ -792,8 +827,10 @@ function desenhar() {
   else if (S.pagina === 'secoes') html = paginaGerenciar(info);
   else html = paginaSecao(secao(+S.pagina), info, h, S.ocultar);
   main.innerHTML = html;
-  for (const [k, v] of Object.entries(rascunhos)) { const e = main.querySelector(`[data-qa="${k}"]`); if (e) e.value = v; }
-  if (qa) { const el = main.querySelector(`[data-qa="${qa}"]`); if (el) el.focus({ preventScroll: true }); }
+  main.querySelectorAll('[data-qa]').forEach((e) => {
+    if (rascunhos[e.dataset.qa] != null) e.value = rascunhos[e.dataset.qa];
+    if (qa != null && e.dataset.qa === qa) e.focus({ preventScroll: true });
+  });
   destaque = 0; acabouDeMarcar = 0;
   window.scrollTo(0, rolagem);
   document.getElementById('ocultar').checked = S.ocultar;
@@ -812,6 +849,7 @@ function lerRota() {
 }
 window.addEventListener('hashchange', () => {
   lerRota();
+  recemMarcados.clear();
   const sAg = secao(+S.pagina);
   if (sAg && sAg.tipo === 'agenda' && G.token && G.expira > Date.now() && !G.carregando && Date.now() - G.buscadoEm > 300000) setTimeout(buscarEventos, 0);
   S.busca = '';
@@ -829,9 +867,9 @@ function fecharLateral(doVoltar) {
 }
 // tira a entrada do histórico sem disparar navegação (o próximo "voltar" funciona normal)
 function desempilharSemVoltar(tipo) {
-  try { if (history.state && history.state.painel === tipo) { ignorarPop++; history.back(); } } catch (e) { /* sem histórico */ }
+  try { if (!ignorarPop && history.state && history.state.painel === tipo) { ignorarPop = true; history.back(); } } catch (e) { /* sem histórico */ }
 }
-let ignorarPop = 0;
+let ignorarPop = false;
 
 function aplicarTema(t) {
   S.tema = t === 'escuro' ? 'escuro' : 'claro';
@@ -860,7 +898,13 @@ let aoFechar = null;
 function abrirDialogo(titulo, icone, corpo, montar) {
   const d = dlg();
   vezDialogo++;
-  if (!d.open) empilhar('dlg');
+  if (!d.open) {
+    // menu aberto no celular: a folha toma o lugar dele no histórico (um "voltar" fecha a folha)
+    if (document.body.classList.contains('lat-aberta')) {
+      document.body.classList.remove('lat-aberta');
+      try { if (history.state && history.state.painel === 'lat') history.replaceState({ painel: 'dlg' }, '', location.href); else empilhar('dlg'); } catch (e) { /* sem histórico */ }
+    } else empilhar('dlg');
+  }
   d.classList.remove('fechando');
   d.innerHTML = `<form method="dialog" class="dlg-box" novalidate><div class="dlg-h">${mi(icone)}<h2>${esc(titulo)}</h2><button type="button" class="ib" data-fechar title="Fechar">${mi('close')}</button></div><div class="dlg-c">${corpo}</div></form>`;
   if (!d.open) { if (d.showModal) d.showModal(); else d.setAttribute('open', ''); }
@@ -878,12 +922,13 @@ let vezDialogo = 0;
 // "Voltar" do celular: cada folha ou menu aberto ganha uma entrada no histórico
 function empilhar(tipo) { try { history.pushState({ painel: tipo }, '', location.href); } catch (e) { /* sem histórico */ } }
 window.addEventListener('popstate', () => {
-  if (ignorarPop > 0) { ignorarPop--; return; }
+  if (ignorarPop) { ignorarPop = false; return; }
   if (dlg().open) { fecharDialogo(true); return; }
   if (document.body.classList.contains('lat-aberta')) fecharLateral(true);
 });
 function fecharDialogo(doVoltar) {
   const d = dlg();
+  if (d.classList.contains('fechando') && doVoltar !== true) return;
   if (doVoltar !== true && d.open) desempilharSemVoltar('dlg');
   const minha = ++vezDialogo;
   const terminar = () => {
@@ -929,8 +974,6 @@ function dialogoItem(o) {
     }
     b += (it.paiK ? '' : `<button type="button" class="chip-b" data-r="sub">${mi('subdirectory_arrow_right')}Subtópico</button>`)
       + `<button type="button" class="chip-b" data-r="subir" title="Subir na lista">${mi('arrow_upward')}Subir</button><button type="button" class="chip-b" data-r="descer" title="Descer na lista">${mi('arrow_downward')}Descer</button>`;
-    b += `</div><div class="dlg-rap-h">Data</div><div class="rapido"><button type="button" class="chip-b" data-r="hoje">${mi('event')}Hoje</button><button type="button" class="chip-b" data-r="amanha">${mi('event')}Amanhã</button><button type="button" class="chip-b" data-r="segunda">${mi('event')}Segunda</button>`;
-    if (it.data) b += `<button type="button" class="chip-b" data-r="semdata">${mi('event_busy')}Sem data</button>`;
     b += `</div>`;
     return b;
   })() : '';
@@ -944,7 +987,7 @@ function dialogoItem(o) {
     <label class="campo novo-grupo" hidden><span>Nome do novo grupo</span><input type="text" name="novogrupo" placeholder="Ex.: Estágio UNIP"></label>
     <div class="duas">
       <div class="campo"><label class="toggle"><input type="checkbox" name="temdata"${dataAtual ? ' checked' : ''}><span class="tg"></span>Tem data</label>
-        ${it ? '' : '<div class="datas-rap"><button type="button" class="mini" data-d="0">Hoje</button><button type="button" class="mini" data-d="1">Amanhã</button><button type="button" class="mini" data-d="seg">Segunda</button></div>'}
+        <div class="datas-rap"><button type="button" class="mini" data-d="0">Hoje</button><button type="button" class="mini" data-d="1">Amanhã</button><button type="button" class="mini" data-d="seg">Segunda</button>${it ? '<button type="button" class="mini" data-d="nenhuma">Sem data</button>' : ''}</div>
         <input type="date" name="data" value="${iso(dataAtual || h)}"${dataAtual ? '' : ' hidden'}></div>
       <div class="campo"><label class="toggle" title="Volta a ficar pendente toda segunda-feira."><input type="checkbox" name="rep"${repPadrao ? ' checked' : ''}><span class="tg"></span>Repete toda semana</label></div>
     </div>
@@ -970,6 +1013,7 @@ function dialogoItem(o) {
     selGrp.addEventListener('change', () => { ng.hidden = selGrp.value !== NOVO_GRUPO; if (!ng.hidden) f.elements.novogrupo.focus(); });
     const marcarDataRap = () => {
       f.querySelectorAll('.datas-rap .mini').forEach((b) => {
+        if (b.dataset.d === 'nenhuma') { b.hidden = !f.elements.temdata.checked; return; }
         const d = b.dataset.d === 'seg' ? proximaSegunda(h) : somaDias(h, +b.dataset.d);
         b.classList.toggle('on', f.elements.temdata.checked && f.elements.data.value === iso(d));
       });
@@ -979,6 +1023,7 @@ function dialogoItem(o) {
     if (f.querySelector('.datas-rap')) f.querySelector('.datas-rap').addEventListener('click', (e) => {
       const b = e.target.closest('.mini');
       if (!b) return;
+      if (b.dataset.d === 'nenhuma') { f.elements.temdata.checked = false; f.elements.data.hidden = true; marcarDataRap(); return; }
       const d = b.dataset.d === 'seg' ? proximaSegunda(h) : somaDias(h, +b.dataset.d);
       f.elements.temdata.checked = true; f.elements.data.hidden = false; f.elements.data.value = iso(d);
       marcarDataRap();
@@ -1001,7 +1046,7 @@ function dialogoItem(o) {
       else if (r === 'subir' || r === 'descer') {
         moverItem(it, r === 'subir' ? -1 : 1); fecharDialogo();
         toast(r === 'subir' ? 'Item movido para cima.' : 'Item movido para baixo.', r === 'subir' ? 'arrow_upward' : 'arrow_downward');
-      } else if (r === 'sub') { aoFechar = () => dialogoItem({ pai: it }); fecharDialogo(); return; }
+      } else if (r === 'sub') { dialogoItem({ pai: it }); return; }
       else if (r === 'excluir') {
         const n = filhosDe(it).length;
         const box = f.querySelector('.confirma');
@@ -1169,6 +1214,7 @@ function moverSecao(secId, direcao) {
 
 // ------------------------------------------------------------------ cliques e teclas
 let eventosLigados = false;
+let timerRecolher = 0;
 // campos da moldura (recriada a cada entrada)
 function ligarMoldura() {
   const busca = document.getElementById('busca');
@@ -1184,10 +1230,11 @@ function ligarEventos() {
     const nav = e.target.closest('[data-nav]');
     if (nav && document.body.classList.contains('lat-aberta') && history.state && history.state.painel === 'lat') {
       e.preventDefault();
-      document.body.classList.remove('lat-aberta');
       const alvo = '#/' + (nav.dataset.nav === 'visao' ? '' : nav.dataset.nav);
+      const mesma = location.hash === alvo || (alvo === '#/' && (location.hash === '' || location.hash === '#/'));
+      if (mesma) { fecharLateral(); S.busca = ''; document.getElementById('busca').value = ''; desenhar(); return; }
+      document.body.classList.remove('lat-aberta');
       location.replace(alvo);
-      if (location.hash === alvo || (alvo === '#/' && (location.hash === '' || location.hash === '#/'))) { S.busca = ''; document.getElementById('busca').value = ''; desenhar(); }
       return;
     }
     if (nav) {
@@ -1210,16 +1257,18 @@ function ligarEventos() {
         marcarFeito(it, !it.feito);
         if (it.feito) {
           acabouDeMarcar = it._k;
+          recemMarcados.add(it._k);
           try { if (navigator.vibrate) navigator.vibrate(8); } catch (er) { /* sem vibração */ }
           toast('Concluído. Boa!', 'check_circle', 4000, { rotulo: 'Desfazer', fn: () => { if (S.itens.includes(it) && it.feito) { marcarFeito(it, false); desenhar(); } } });
         }
         // na seção, o item concluído desce para a lista de concluídos depois da animação
-        if (it.feito && /^\d+$/.test(S.pagina) && !S.busca.trim()) setTimeout(() => { if (!dlg().open) desenhar(); }, 520);
+        if (it.feito && /^\d+$/.test(S.pagina) && !S.busca.trim()) { clearTimeout(timerRecolher); timerRecolher = setTimeout(() => { recemMarcados.clear(); if (!dlg().open) desenhar(); }, 900); }
+        else recemMarcados.clear();
         desenhar(); break;
       case 'editar': if (it) dialogoItem({ it }); break;
       case 'sub': dialogoItem({ pai: it }); break;
       case 'subir': case 'descer': if (moverItem(it, act === 'subir' ? -1 : 1)) desenhar(); break;
-      case 'novo': fecharLateral(); dialogoItem({ secaoId: b.dataset.sec ? +b.dataset.sec : (/^\d+$/.test(S.pagina) ? +S.pagina : null) }); break;
+      case 'novo': dialogoItem({ secaoId: b.dataset.sec ? +b.dataset.sec : (/^\d+$/.test(S.pagina) ? +S.pagina : null) }); break;
       case 'foco': dialogoFoco(); break;
       case 'semana-fechar': metaSet(REVISAO, iso(segundaDaSemana(hoje()))); desenhar(); break;
       case 'editar-secao': dialogoSecao(+b.dataset.sec); break;

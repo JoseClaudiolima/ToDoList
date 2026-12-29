@@ -6,5 +6,5 @@ window.PAINEL_CONFIG = {
   SUPABASE_URL: "https://wwvxcfsuuezjjntutxlo.supabase.co",
   SUPABASE_KEY: "sb_publishable_DPLWml1xMytiAj2IGuCjXw_TctRd6is",
   // Google Agenda (só leitura). O Client ID é público; vazio = o cartão da agenda não aparece.
-  GOOGLE_CLIENT_ID: ""
+  GOOGLE_CLIENT_ID: "195742265637-53o79iigtmfn0sscesvii0k4gn65ilns.apps.googleusercontent.com"
 };

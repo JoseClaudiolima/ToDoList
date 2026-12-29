@@ -1,0 +1,8 @@
+# Nunca subir: senha e endereço do banco
+.streamlit/secrets.toml
+# Banco local e dados pessoais
+painel.db
+*.db
+painel.md
+__pycache__/
+*.pyc

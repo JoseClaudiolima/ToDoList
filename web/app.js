@@ -780,7 +780,7 @@ function dialogoItem(o) {
     <label class="campo novo-grupo" hidden><span>Nome do novo grupo</span><input type="text" name="novogrupo" placeholder="Ex.: Estágio UNIP"></label>
     <div class="duas">
       <div class="campo"><label class="toggle"><input type="checkbox" name="temdata"${dataAtual ? ' checked' : ''}><span class="tg"></span>Tem data</label>
-        <div class="datas-rap"><button type="button" class="mini" data-d="0">Hoje</button><button type="button" class="mini" data-d="1">Amanhã</button><button type="button" class="mini" data-d="seg">Segunda</button></div>
+        ${it ? '' : '<div class="datas-rap"><button type="button" class="mini" data-d="0">Hoje</button><button type="button" class="mini" data-d="1">Amanhã</button><button type="button" class="mini" data-d="seg">Segunda</button></div>'}
         <input type="date" name="data" value="${iso(dataAtual || h)}"${dataAtual ? '' : ' hidden'}></div>
       <div class="campo"><label class="toggle" title="Volta a ficar pendente toda segunda-feira."><input type="checkbox" name="rep"${repPadrao ? ' checked' : ''}><span class="tg"></span>Repete toda semana</label></div>
     </div>
@@ -812,7 +812,7 @@ function dialogoItem(o) {
     };
     f.elements.temdata.addEventListener('change', () => { f.elements.data.hidden = !f.elements.temdata.checked; marcarDataRap(); });
     f.elements.data.addEventListener('input', marcarDataRap);
-    f.querySelector('.datas-rap').addEventListener('click', (e) => {
+    if (f.querySelector('.datas-rap')) f.querySelector('.datas-rap').addEventListener('click', (e) => {
       const b = e.target.closest('.mini');
       if (!b) return;
       const d = b.dataset.d === 'seg' ? proximaSegunda(h) : somaDias(h, +b.dataset.d);

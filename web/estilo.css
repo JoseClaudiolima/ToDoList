@@ -524,3 +524,6 @@ html[data-tema="escuro"] input[type=date]::-webkit-calendar-picker-indicator { f
   .mini { min-height: 36px; padding: 0 14px; font-size: 13.5px; }
   .feitos > summary { padding: 9px 10px; }
 }
+
+.pagina { max-width: 860px; margin: 0 auto; }
+.topo-t { min-width: 0; flex: 1 1 auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

@@ -1,3 +1,4 @@
+html { scrollbar-gutter: stable; }
 /* =====================================================================
    Painel — estilo (claro e escuro). Mesmo visual do app em Streamlit.
    As cores ficam nas variáveis abaixo; o tema troca em html[data-tema].
@@ -562,6 +563,7 @@ html[data-tema="escuro"] input[type=date]::-webkit-calendar-picker-indicator { f
   .dlg-foot { position: sticky; bottom: 0; z-index: 2; background: var(--surface); margin: 4px -18px calc(-22px - env(safe-area-inset-bottom));
     padding: 10px 18px calc(12px + env(safe-area-inset-bottom)); border-top: 1px solid var(--border); }
   .confirma .dlg-foot { position: static; margin: 0; padding: 0; border: 0; }
+  .confirma:not([hidden]) { padding-bottom: calc(6px + env(safe-area-inset-bottom)); }
   /* o + some ao rolar para baixo e volta ao rolar para cima */
   .fab { transition: transform .2s ease, opacity .2s ease; }
   .fab.some { transform: translateY(120px); opacity: 0; pointer-events: none; }

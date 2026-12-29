@@ -1,89 +1,71 @@
-# Painel online: passo a passo
+<div align="center">
 
-São 4 partes: GitHub (guarda o código), Supabase (guarda os itens), Streamlit
-(deixa o app no ar) e o primeiro acesso. Leva uns 30 minutos.
+# Painel
 
-Antes de tudo: descompacte o `painel-online.zip` numa pasta do PC.
+**Organização pessoal rápida, bonita e boa no celular.**
+Tarefas por seção, rotina que recomeça sozinha toda segunda e a Google Agenda no mesmo lugar.
 
-## 1. GitHub
+[Ver a demonstração](https://todolist-web-one.vercel.app/?demo) · dados fictícios, nada é salvo
 
-1. Entre em github.com e clique em **Sign up**. Crie a conta e confirme o e-mail.
-2. No topo, clique em **+** > **New repository**.
-3. Em **Repository name**, escreva `painel`. Pode deixar **Public**: os seus itens
-   não ficam no GitHub, só o código. Clique em **Create repository**.
-4. Na página que abriu, clique no link **uploading an existing file**.
-5. Abra a pasta descompactada, selecione **tudo o que está dentro dela** (inclusive
-   a pasta `.streamlit` e a pasta `static`) e arraste para a página.
-6. Espere terminar de carregar e clique em **Commit changes**.
-7. Confira se aparece a pasta `.streamlit` na lista. Se não aparecer:
-   **Add file** > **Create new file**, escreva o nome `.streamlit/config.toml`,
-   cole o conteúdo do arquivo `config.toml` da pasta e clique em **Commit changes**.
+</div>
 
-## 2. Supabase (o banco onde os itens ficam salvos)
+![Tela inicial no tema claro](docs/inicio-claro.png)
 
-1. Entre em supabase.com, clique em **Start your project** e escolha
-   **Continue with GitHub**.
-2. Clique em **New project**.
-   - **Name:** `painel`
-   - **Database Password:** use uma senha só com letras e números (sem símbolos)
-     e anote. Você vai precisar dela daqui a pouco.
-   - **Region:** escolha **East US (North Virginia)**. É a mais perto dos
-     servidores do Streamlit, então o app fica mais rápido.
-3. Clique em **Create new project** e espere uns 2 minutos.
-4. No topo da página do projeto, clique em **Connect**.
-5. Escolha a opção **Session pooler** e copie o endereço que começa com
-   `postgresql://postgres.`
-6. No endereço copiado, troque `[YOUR-PASSWORD]` pela senha que você anotou
-   (apague os colchetes também). Guarde esse endereço completo.
+## O que ele faz
 
-Não precisa criar tabela nenhuma: o app cria sozinho na primeira vez.
+- **Início com o que importa agora:** o foco da semana, a rotina com "X de Y" e os próximos 7 dias, com os atrasados em destaque.
+- **Seções e grupos:** cada objetivo vira uma seção, com grupos, subtópicos e progresso. Os concluídos ficam recolhidos no fim de cada grupo.
+- **Rotina semanal:** itens que repetem voltam a ficar pendentes toda segunda, sem apagar o que outro aparelho já marcou na semana.
+- **Adicionar rápido com data no texto:** "ligar no dentista sexta" ou "prova 15/01" já entram com a data certa.
+- **Editar sem sair da tela:** concluir, criar subtópico, mover, mudar de seção, definir data e notas.
+- **Google Agenda dentro do painel:** os eventos dos próximos 14 dias no mesmo estilo do resto, só para leitura.
+- **Claro e escuro, celular e computador:** menu lateral no computador; no celular, abas no topo, botão de adicionar e janela que sobe de baixo.
+- **Desfazer, busca e atalhos:** desfazer logo depois de concluir, busca em tudo, `N` para novo item e `/` para buscar.
 
-## 3. Streamlit Cloud (deixar o app no ar)
+| Projeto com grupos e subtópicos | Google Agenda no tema escuro |
+| --- | --- |
+| ![Seção de projeto](docs/projeto.png) | ![Agenda do Google no painel](docs/agenda-google.png) |
 
-1. Entre em share.streamlit.io e clique em **Continue with GitHub**.
-   Autorize o acesso quando ele pedir.
-2. Clique em **Create app** (canto de cima) e depois em **Yup, I have an app**.
-3. Preencha:
-   - **Repository:** `seu-usuario/painel`
-   - **Branch:** `main`
-   - **Main file path:** `streamlit_app.py`
-   - **App URL:** escolha um nome, por exemplo `painel-joseph`
-4. Clique em **Advanced settings**.
-   - **Python version:** 3.12
-   - **Secrets:** cole estas duas linhas, com os seus valores:
-     ```
-     SENHA = "a senha que você vai usar para entrar no painel"
-     DATABASE_URL = "o endereço do Supabase da parte 2"
-     ```
-   Clique em **Save**.
-5. Clique em **Deploy** e espere uns minutos.
+![No celular: tela inicial e janela de editar](docs/celular.png)
 
-## 4. Primeiro acesso
+## Como foi feito
 
-1. Abra o link do app e digite a SENHA.
-2. Como o banco está vazio, ele pede um arquivo. Envie o seu `painel.md`
-   (ou o `painel.db`, se você já marcou coisas no app do PC) e clique em **Importar**.
-3. Pronto, o painel abre com os seus itens.
+| Parte | Escolha |
+| --- | --- |
+| Interface | HTML, CSS e JavaScript puro, sem framework e sem etapa de build |
+| Dados | [Supabase](https://supabase.com) (Postgres) com `supabase-js` |
+| Login | Supabase Auth com e-mail e senha, cadastro público desligado |
+| Segurança | Row Level Security: só quem está logado lê e grava |
+| Agenda | Google Identity Services + Calendar API v3, escopo `calendar.readonly` |
+| Hospedagem | [Vercel](https://vercel.com), pasta `web/` |
+| Manutenção | GitHub Action que mantém o banco gratuito acordado a cada 3 dias |
 
-No celular: abra o link, marque **Continuar conectado neste aparelho** ao entrar
-e use **Adicionar à tela inicial** do navegador. Esse link com a entrada guardada
-funciona sem senha, então não mande ele para ninguém.
+**Por que os cliques são instantâneos:** tudo é carregado uma vez ao entrar e fica na memória do navegador. Cada mudança aparece na tela na hora e vai para o banco numa fila em segundo plano, na ordem certa. Se uma gravação falhar, um aviso aparece e nada some sem você ver.
 
-## Se algo der errado
+**O que fica onde:** a chave publicável do Supabase vai no `config.js` (ela é pública por natureza e só funciona com as regras do banco). A senha do banco fica só nos Secrets do GitHub, para o Action. O token da Google Agenda fica só na sessão do navegador, dura 1 hora e nunca vai para o banco.
 
-- **"Falta a senha"**: a linha `SENHA` não está nos Secrets. No Streamlit, abra o
-  app > **Settings** > **Secrets** e confira.
-- **Erro de conexão ou "password authentication failed"**: o `DATABASE_URL` está
-  com a senha errada ou ainda tem `[YOUR-PASSWORD]`. Corrija em **Settings** > **Secrets**.
-- **App "dormindo"**: se ninguém abrir por um tempo, o Streamlit pede para
-  acordar o app com um botão. Os itens não se perdem, estão no Supabase.
-- **Supabase pausado**: no plano grátis, o projeto pausa depois de uns 7 dias sem
-  uso. Se acontecer, entre no Supabase e clique em **Restore project**.
-- **Trocar a senha do painel**: mude a linha `SENHA` nos Secrets. Isso também
-  desliga os aparelhos que estavam com a entrada guardada.
+## Estrutura
 
-## No PC, como antes
+```
+web/
+  index.html        página única
+  app.js            interface, dados em memória e fila de gravação
+  estilo.css        visual (variáveis para claro e escuro)
+  config.js         endereço do Supabase, chave publicável e Client ID do Google
+  demo.js           modo demonstração (?demo), com dados inventados
+  vendor/           supabase-js
+  fonts/  icones/   fontes, ícones e ícones do app
+.github/workflows/  manter-supabase.yml
+```
 
-O `iniciar_painel.bat` da versão do PC continua funcionando com o `painel.db`
-local, sem senha. Esta pasta online também roda no PC com
-`python -m streamlit run streamlit_app.py`; sem Secrets, ela usa o `painel.db`.
+## Rodar e publicar
+
+1. **Supabase:** crie um projeto com as tabelas `secoes`, `itens` e `meta`, crie o seu usuário em Authentication, desligue novos cadastros e ative as regras de acesso (RLS) para o papel `authenticated`.
+2. **Configuração:** em `web/config.js`, coloque o endereço do projeto, a chave publicável e, se quiser a agenda, o Client ID OAuth (tipo Web) do Google com a origem do seu site.
+3. **Local:** sirva a pasta `web/` com qualquer servidor estático, por exemplo `python3 -m http.server -d web 8000`, e abra `http://localhost:8000/?demo` para ver sem banco.
+4. **Vercel:** importe o repositório, escolha `web` como Root Directory e o preset **Other**, sem comando de build.
+5. **Banco acordado:** cadastre o secret `DATABASE_URL` no GitHub para o Action rodar.
+
+---
+
+Feito por [@JoseClaudiolima](https://github.com/JoseClaudiolima).

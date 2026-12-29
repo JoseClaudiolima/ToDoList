@@ -1177,11 +1177,8 @@ CSS_BASE = Path(__file__).with_name("static") / "estilo_simples.css"
 def injetar_css(tema: str):
     pal = PALETAS.get(tema, PALETAS["claro"])
     vars_ = ";".join(f"--{k}:{v}" for k, v in pal.items() if k != "scheme")
-    # O CSS vem como arquivo (o navegador baixa uma vez e guarda); o "v=" muda quando
-    # o arquivo muda, para o navegador pegar a versão nova.
-    versao = hashlib.md5(CSS_BASE.read_bytes()).hexdigest()[:10]
-    st.html(f"<style>@import url('/app/static/estilo_simples.css?v={versao}');"
-            f":root{{{vars_};color-scheme:{pal['scheme']}}}</style>")
+    css = CSS_BASE.read_text(encoding="utf-8")
+    st.html(f"<style>:root{{{vars_};color-scheme:{pal['scheme']}}}\n{css}</style>")
 
 
 # ---------------------------------------------------------------- principal

@@ -314,9 +314,13 @@ function excluirItem(it) {
 
 function moverItem(it, direcao) {
   const irmaos = S.itens.filter((i) => i.secao_id === it.secao_id && (i.subsecao || '') === (it.subsecao || '') && (i.paiK || 0) === (it.paiK || 0)).sort(porOrdem);
-  const i = irmaos.indexOf(it), j = i + direcao;
-  if (j < 0 || j >= irmaos.length) return false;
-  [irmaos[i], irmaos[j]] = [irmaos[j], irmaos[i]];
+  // troca só com os vizinhos que aparecem junto (concluídos ficam recolhidos no fim do grupo)
+  const vis = irmaos.filter((x) => !!x.feito === !!it.feito);
+  const i = vis.indexOf(it), j = i + direcao;
+  if (j < 0 || j >= vis.length) return false;
+  [vis[i], vis[j]] = [vis[j], vis[i]];
+  let n = 0;
+  for (let p = 0; p < irmaos.length; p++) if (!!irmaos[p].feito === !!it.feito) irmaos[p] = vis[n++];
   irmaos.forEach((x, pos) => { if (x.ordem !== pos + 1) { x.ordem = pos + 1; salvarItem(x, { ordem: x.ordem }); } });
   return true;
 }
@@ -326,8 +330,13 @@ function resetarRotinaSePreciso() {
   const ultimo = metaGet('ultimo_reset_rotina');
   if (ultimo && ultimo >= seg) return false;
   const t = agora();
-  for (const i of S.itens) if (i.repete_semanal && i.feito) { i.feito = 0; i.feito_em = null; i.atualizado_em = t; }
-  gravar(() => sb.from('itens').update({ feito: 0, feito_em: null, atualizado_em: t }).eq('repete_semanal', 1).eq('feito', 1));
+  // só desmarca o que foi concluído antes desta segunda: o que outro aparelho já marcou nesta semana fica
+  for (const i of S.itens) if (i.repete_semanal && i.feito && (!i.feito_em || i.feito_em < seg)) { i.feito = 0; i.feito_em = null; i.atualizado_em = t; }
+  const zera = { feito: 0, feito_em: null, atualizado_em: t };
+  gravar(async () => {
+    checar(await sb.from('itens').update(zera).eq('repete_semanal', 1).eq('feito', 1).lt('feito_em', seg));
+    return sb.from('itens').update(zera).eq('repete_semanal', 1).eq('feito', 1).is('feito_em', null);
+  });
   metaSet('ultimo_reset_rotina', seg);
   return true;
 }
@@ -1054,6 +1063,7 @@ function dialogoItem(o) {
         box.innerHTML = `<div class="dlg-danger">${mi('warning')}<div><b>Excluir este item?</b><span>${esc(it.titulo)}.${n ? ' ' + esc(plural(n, 'subtópico também será apagado', 'subtópicos também serão apagados')) + '.' : ''} Não dá para desfazer.</span></div></div>`
           + `<div class="dlg-foot dir"><button type="button" class="btn" data-r="cancelar">Cancelar</button><button type="button" class="btn primary perigo" data-r="excluir-sim">${mi('delete')}Sim, excluir</button></div>`;
         f.querySelector('.dlg-foot:not(.dir)').hidden = true;
+        if (box.scrollIntoView) box.scrollIntoView({ block: 'end', behavior: 'smooth' });
         return;
       } else if (r === 'cancelar') { f.querySelector('.confirma').hidden = true; f.querySelector('.dlg-foot:not(.dir)').hidden = false; return; }
       else if (r === 'excluir-sim') { excluirItem(it); fecharDialogo(); toast('Item excluído.', 'delete'); }
@@ -1335,8 +1345,9 @@ let diaVisto = iso(hoje());
 setInterval(() => {
   if (!S.pronto || iso(hoje()) === diaVisto) return;
   diaVisto = iso(hoje());
-  resetarRotinaSePreciso();
-  if (!dlg().open) desenhar();
+  // busca de novo (meta e itens frescos) antes de qualquer reset da rotina
+  if (!dlg().open && pendentes === 0) carregar(mudancas).then((r) => { if (r !== false) desenhar(); }).catch((e) => console.warn(e));
+  else if (!dlg().open) desenhar();
 }, 60000);
 
 function trocarTema(t) {

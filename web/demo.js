@@ -62,6 +62,8 @@
         select() { if (q.op !== 'select') q.retornar = true; return b; },
         order(col) { q.ordem.push(col); return b; },
         eq(col, v) { q.filtros.push([col, v]); return b; },
+        lt(col, v) { q.filtros.push([col, v, 'lt']); return b; },
+        is(col, v) { q.filtros.push([col, v, 'is']); return b; },
         insert(l) { q.op = 'insert'; q.linha = l; return b; },
         update(l) { q.op = 'update'; q.linha = l; return b; },
         upsert(l) { q.op = 'upsert'; q.linha = l; return b; },
@@ -71,7 +73,7 @@
       };
       return b;
     }
-    const casa = (r, f) => f.every(([c, v]) => r[c] === v);
+    const casa = (r, f) => f.every(([c, v, o]) => o === 'lt' ? (r[c] != null && r[c] < v) : o === 'is' ? (r[c] == null) === (v == null) : r[c] === v);
     function executar(q) {
       log.push(JSON.parse(JSON.stringify({ tabela: q.tabela, op: q.op, filtros: q.filtros, linha: q.linha })));
       if (op.falhar && op.falhar(q)) return { data: null, error: { message: 'falha simulada' } };

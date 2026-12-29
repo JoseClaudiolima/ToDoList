@@ -220,6 +220,7 @@ input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 .it-m { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
 .acts { display: flex; align-items: center; opacity: 0; transition: opacity .12s; margin-top: -3px; flex: none; }
 .row:hover .acts, .acts:focus-within { opacity: 1; }
+@media (hover: hover) { .acts { visibility: hidden; transition: opacity .12s, visibility 0s .12s; } .row:hover .acts, .acts:focus-within { visibility: visible; transition: opacity .12s; } }
 
 .pill { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border-radius: 999px; font-size: 12px;
   font-weight: 500; line-height: 1; white-space: nowrap; background: var(--surface-2); color: var(--text-2); border: 1px solid var(--border);
@@ -426,7 +427,7 @@ html[data-tema="escuro"] input[type=date]::-webkit-calendar-picker-indicator { f
   .sem-b { width: 100%; padding-left: 0; }
   .sem div > span { font-size: 12.5px; }
   .row { padding: 9px 4px 9px 8px; }
-  .acts { opacity: 1; }
+  .acts { opacity: 1; visibility: visible; }
   .acts .ib { width: 36px; height: 32px; }
   .it-t { font-size: 15px; }
   .sh { gap: 12px; }
@@ -531,7 +532,7 @@ html[data-tema="escuro"] input[type=date]::-webkit-calendar-picker-indicator { f
   .ib:hover:not(:disabled) { background: transparent; color: var(--muted); }
   .ib.grande:hover:not(:disabled) { background: var(--surface); }
   .link-btn:hover { background: transparent; }
-  .acts { opacity: 1; }
+  .acts { opacity: 1; visibility: visible; }
 }
 .dlg-rap-h + .rapido { margin-top: -4px; }
 .rapido + .dlg-rap-h { margin-top: 2px; }
@@ -556,7 +557,8 @@ html[data-tema="escuro"] input[type=date]::-webkit-calendar-picker-indicator { f
   .feitos > summary { min-height: 44px; }
   .qa input { padding: 12px 0; }
   /* folha de baixo: altura real da tela e botão de salvar sempre à vista */
-  dialog { max-height: 92vh; max-height: 92dvh; }
+  dialog { max-height: 92vh; max-height: 92dvh; scroll-padding-bottom: 84px; scroll-padding-top: 64px; }
+  .dlg-h { position: sticky; top: 0; z-index: 2; background: var(--surface); }
   .dlg-foot { position: sticky; bottom: 0; z-index: 2; background: var(--surface); margin: 4px -18px calc(-22px - env(safe-area-inset-bottom));
     padding: 10px 18px calc(12px + env(safe-area-inset-bottom)); border-top: 1px solid var(--border); }
   .confirma .dlg-foot { position: static; margin: 0; padding: 0; border: 0; }

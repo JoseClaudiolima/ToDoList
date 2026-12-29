@@ -310,7 +310,6 @@ def cb_puxar_online(url: str):
     avisar_depois(f"Copiado do online: {ni} itens.", ":material/cloud_download:")
 
 
-
 def cb_mover_secao(secao_id: int, direcao: int):
     c = con()
     ids = [s["id"] for s in db.listar_secoes(c)]
@@ -1074,12 +1073,12 @@ def barra_lateral(conn, secoes, info, pagina: str):
                 st.button("Sincronizar", key="sb_puxar", type="tertiary",
                           icon=":material/cloud_download:", on_click=cb_puxar_online, args=(url,),
                           help="Copia os dados do site para este PC, do jeito que estão.")
-            
 
     # contadores e cores da navegação (CSS por botão)
     regras = []
+    prog = db.progresso_todas(conn)
     for s in secoes:
-        f, t = db.progresso(conn, s["id"])
+        f, t = prog.get(s["id"], (0, 0))
         cont = f"{t}" if s["tipo"] == "ideias" else f"{f}/{t}"
         regras.append(f'.st-key-nav_{s["id"]} button::after{{content:"{cont}"}}'
                       f'.st-key-nav_{s["id"]} button [data-testid="stIconMaterial"]{{color:{info[s["id"]]["cor"]}}}')
@@ -1172,14 +1171,17 @@ PALETAS = {
     },
 }
 
-CSS_BASE = Path(__file__).with_name("estilo_simples.css")
+CSS_BASE = Path(__file__).with_name("static") / "estilo_simples.css"
 
 
 def injetar_css(tema: str):
     pal = PALETAS.get(tema, PALETAS["claro"])
     vars_ = ";".join(f"--{k}:{v}" for k, v in pal.items() if k != "scheme")
-    css = CSS_BASE.read_text(encoding="utf-8")
-    st.html(f"<style>:root{{{vars_};color-scheme:{pal['scheme']}}}\n{css}</style>")
+    # O CSS vem como arquivo (o navegador baixa uma vez e guarda); o "v=" muda quando
+    # o arquivo muda, para o navegador pegar a versão nova.
+    versao = hashlib.md5(CSS_BASE.read_bytes()).hexdigest()[:10]
+    st.html(f"<style>@import url('/app/static/estilo_simples.css?v={versao}');"
+            f":root{{{vars_};color-scheme:{pal['scheme']}}}</style>")
 
 
 # ---------------------------------------------------------------- principal

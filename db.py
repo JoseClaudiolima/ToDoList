@@ -201,10 +201,37 @@ class ConexaoPG:
         self._conn = psycopg.connect(self.url, autocommit=True, prepare_threshold=None,
                                      connect_timeout=15)
 
+    # Leituras ficam guardadas na memória e são reaproveitadas nos próximos cliques.
+    # Qualquer escrita (salvar, marcar, excluir) apaga a memória; e, por garantia,
+    # ela vence sozinha depois de CACHE_SEG segundos.
+    CACHE_SEG = 120
+    _cache: dict = {}
+    _cache_t = 0.0
+
     def execute(self, sql: str, args=()):
         import psycopg
         q = _traduzir(sql)
         params = tuple(args) if args is not None else ()
+        leitura = sql.lstrip().upper().startswith("SELECT")
+        if leitura:
+            with self._trava:
+                if time.time() - ConexaoPG._cache_t > self.CACHE_SEG:
+                    ConexaoPG._cache.clear()
+                    ConexaoPG._cache_t = time.time()
+                achou = ConexaoPG._cache.get((q, params))
+            if achou is not None:
+                return _Cursor(list(achou), None, len(achou))
+        else:
+            with self._trava:
+                ConexaoPG._cache.clear()
+        cur = self._executar(q, params, sql)
+        if leitura:
+            with self._trava:
+                ConexaoPG._cache[(q, params)] = list(cur._linhas)
+        return cur
+
+    def _executar(self, q: str, params: tuple, sql: str):
+        import psycopg
         for tentativa in (1, 2):
             try:
                 with self._trava:
@@ -481,6 +508,7 @@ def progresso(conn, secao_id) -> tuple[int, int]:
         (secao_id,)).fetchone()
     return int(r["f"] or 0), int(r["t"] or 0)
 
+
 def puxar_do_postgres(url: str, destino) -> tuple[int, int]:
     """Copia o banco online (Supabase) por cima do banco local, do jeito que está."""
     src = ConexaoPG(url)
@@ -503,3 +531,11 @@ def puxar_do_postgres(url: str, destino) -> tuple[int, int]:
     destino.commit()
     destino.execute("PRAGMA foreign_keys = ON")
     return len(secoes), len(itens)
+
+
+def progresso_todas(conn) -> dict[int, tuple[int, int]]:
+    """(feitos, total) de todas as seções numa consulta só."""
+    rows = conn.execute(
+        "SELECT secao_id, SUM(feito) AS f, COUNT(*) AS t FROM itens "
+        "WHERE parent_id IS NULL GROUP BY secao_id").fetchall()
+    return {r["secao_id"]: (int(r["f"] or 0), int(r["t"] or 0)) for r in rows}

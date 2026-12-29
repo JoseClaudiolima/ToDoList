@@ -558,7 +558,7 @@ html[data-tema="escuro"] input[type=date]::-webkit-calendar-picker-indicator { f
   .feitos > summary { min-height: 44px; }
   .qa input { padding: 12px 0; }
   /* folha de baixo: altura real da tela e botão de salvar sempre à vista */
-  dialog { max-height: 92vh; max-height: 92dvh; scroll-padding-bottom: 84px; scroll-padding-top: 64px; }
+  dialog { max-height: 92vh; max-height: 92dvh; scroll-padding-bottom: calc(84px + env(safe-area-inset-bottom)); scroll-padding-top: 64px; }
   .dlg-h { position: sticky; top: 0; z-index: 2; background: var(--surface); }
   .dlg-foot { position: sticky; bottom: 0; z-index: 2; background: var(--surface); margin: 4px -18px calc(-22px - env(safe-area-inset-bottom));
     padding: 10px 18px calc(12px + env(safe-area-inset-bottom)); border-top: 1px solid var(--border); }

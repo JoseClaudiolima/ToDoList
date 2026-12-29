@@ -315,12 +315,14 @@ function excluirItem(it) {
 function moverItem(it, direcao) {
   const irmaos = S.itens.filter((i) => i.secao_id === it.secao_id && (i.subsecao || '') === (it.subsecao || '') && (i.paiK || 0) === (it.paiK || 0)).sort(porOrdem);
   // troca só com os vizinhos que aparecem junto (concluídos ficam recolhidos no fim do grupo)
-  const vis = irmaos.filter((x) => !!x.feito === !!it.feito);
+  // pula só quem está escondido: concluídos do topo recolhidos no fim do grupo, ou todos com "Ocultar concluídos"
+  const escondido = (x) => x !== it && x.feito && !recemMarcados.has(x._k) && (S.ocultar || (!x.paiK && S.pagina !== 'visao'));
+  const vis = irmaos.filter((x) => !escondido(x));
   const i = vis.indexOf(it), j = i + direcao;
   if (j < 0 || j >= vis.length) return false;
   [vis[i], vis[j]] = [vis[j], vis[i]];
   let n = 0;
-  for (let p = 0; p < irmaos.length; p++) if (!!irmaos[p].feito === !!it.feito) irmaos[p] = vis[n++];
+  for (let p = 0; p < irmaos.length; p++) if (!escondido(irmaos[p])) irmaos[p] = vis[n++];
   irmaos.forEach((x, pos) => { if (x.ordem !== pos + 1) { x.ordem = pos + 1; salvarItem(x, { ordem: x.ordem }); } });
   return true;
 }
@@ -1053,8 +1055,8 @@ function dialogoItem(o) {
         atualizarItem(it, { data: iso(d) }); fecharDialogo(); toast(`Data: ${dataCurta(d)}`, 'event');
       } else if (r === 'semdata') { atualizarItem(it, { data: null }); fecharDialogo(); toast('Data removida.', 'event_busy'); }
       else if (r === 'subir' || r === 'descer') {
-        moverItem(it, r === 'subir' ? -1 : 1); fecharDialogo();
-        toast(r === 'subir' ? 'Item movido para cima.' : 'Item movido para baixo.', r === 'subir' ? 'arrow_upward' : 'arrow_downward');
+        const moveu = moverItem(it, r === 'subir' ? -1 : 1); fecharDialogo();
+        if (moveu) toast(r === 'subir' ? 'Item movido para cima.' : 'Item movido para baixo.', r === 'subir' ? 'arrow_upward' : 'arrow_downward');
       } else if (r === 'sub') { dialogoItem({ pai: it }); return; }
       else if (r === 'excluir') {
         const n = filhosDe(it).length;
@@ -1344,10 +1346,10 @@ function ligarEventos() {
 let diaVisto = iso(hoje());
 setInterval(() => {
   if (!S.pronto || iso(hoje()) === diaVisto) return;
-  diaVisto = iso(hoje());
-  // busca de novo (meta e itens frescos) antes de qualquer reset da rotina
-  if (!dlg().open && pendentes === 0) carregar(mudancas).then((r) => { if (r !== false) desenhar(); }).catch((e) => console.warn(e));
-  else if (!dlg().open) desenhar();
+  // busca de novo (meta e itens frescos) antes de qualquer reset da rotina; se não der agora, tenta no próximo minuto
+  if (dlg().open || pendentes > 0) return;
+  const dia = iso(hoje());
+  carregar(mudancas).then((r) => { if (r !== false) { diaVisto = dia; desenhar(); } }).catch((e) => console.warn(e));
 }, 60000);
 
 function trocarTema(t) {

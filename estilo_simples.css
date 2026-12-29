@@ -860,3 +860,17 @@ button[kind]:active:not(:disabled) { transform: scale(.96); }
 
 /* Tira o contorno cinza do Streamlit ao apertar Shift ou outra tecla */
 [data-testid="stMain"]:focus-visible::before { content: none !important; box-shadow: none !important; }
+
+
+/* Check próprio, centralizado no círculo */
+[data-testid="stCheckbox"]:not(:has(input[role="switch"])) label > span + div { position: relative; }
+[data-testid="stCheckbox"]:not(:has(input[role="switch"])) label:has(input:checked) > span + div > * { display: none !important; }
+[data-testid="stCheckbox"]:not(:has(input[role="switch"])) label:has(input:checked) > span + div::after {
+  content: ""; position: absolute; left: 50%; top: 45%;
+  width: 5px; height: 9px; border: solid var(--cor-check, #fff); border-width: 0 2px 2px 0;
+  border-radius: 1px; transform: translate(-50%, -50%) rotate(45deg);
+}
+
+[class*="st-key-row"] [data-testid="stCheckbox"]:not(:has(input[role="switch"])) label:has(input:checked) > span + div,
+[class*="st-key-row"] [data-testid="stCheckbox"]:not(:has(input[role="switch"])) label:has(input:checked):hover > span + div {
+  background: transparent !important; border-color: #13A37A !important; --cor-check: #13A37A; }

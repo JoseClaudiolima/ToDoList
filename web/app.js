@@ -1,0 +1,1138 @@
+/* Painel — versão JavaScript.
+   Carrega tudo do Supabase uma vez, guarda na memória e desenha na hora.
+   Cada mudança aparece na tela no mesmo instante; a gravação no banco vai
+   numa fila, por trás. Se uma gravação falhar, aparece um aviso.          */
+'use strict';
+(function () {
+
+// ------------------------------------------------------------------ textos e datas
+const DIAS = ['segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado', 'domingo'];
+const DIAS_CURTOS = ['seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom'];
+const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+
+const TIPOS = {
+  ativos: { rotulo: 'Ativos agora', icone: 'bolt', cor: '#F59E0B' },
+  rotina: { rotulo: 'Rotina semanal', icone: 'autorenew', cor: '#14B8A6' },
+  analise: { rotulo: 'Análise (decidir)', icone: 'balance', cor: '#8B5CF6' },
+  normal: { rotulo: 'Objetivo / lista', icone: 'flag', cor: '#3B82F6' },
+  agenda: { rotulo: 'Agenda (datas)', icone: 'event', cor: '#F43F5E' },
+  ideias: { rotulo: 'Ideias (estacionado)', icone: 'lightbulb', cor: '#EAB308' },
+};
+const CORES_NORMAIS = ['#3B82F6', '#10B981', '#EC4899', '#0EA5E9', '#F97316', '#6366F1'];
+const NOME_PADRAO = 'Joseph';
+const FOCO = 'foco_ids';
+const REVISAO = 'foco_semana';
+
+const esc = (t) => String(t == null ? '' : t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const semAcento = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const pad = (n) => String(n).padStart(2, '0');
+const iso = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const hoje = () => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate()); };
+const somaDias = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+const difDias = (a, b) => Math.round((a - b) / 86400000);
+const diaSemana = (d) => (d.getDay() + 6) % 7; // segunda = 0
+const segundaDaSemana = (d) => somaDias(d, -diaSemana(d));
+const proximaSegunda = (d) => somaDias(d, 7 - diaSemana(d));
+function paraData(s) {
+  if (!s) return null;
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(s));
+  if (!m) return null;
+  const d = new Date(+m[1], +m[2] - 1, +m[3]);
+  return d.getMonth() === +m[2] - 1 ? d : null;
+}
+function agora() {
+  const d = new Date();
+  return `${iso(d)} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+const dataCurta = (d) => `${pad(d.getDate())}/${pad(d.getMonth() + 1)} · ${DIAS_CURTOS[diaSemana(d)]}`;
+const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
+function relativo(d, h) {
+  const n = difDias(d, h);
+  if (n === 0) return 'hoje';
+  if (n === 1) return 'amanhã';
+  if (n === -1) return 'atrasado 1 dia';
+  if (n < 0) return `atrasado ${-n} dias`;
+  if (n < 14) return `em ${n} dias`;
+  if (n < 60) return `em ${Math.round(n / 7)} semanas`;
+  return `em ${Math.round(n / 30)} meses`;
+}
+function classeData(d, h, feito) {
+  if (feito) return 'p-neutral';
+  const n = difDias(d, h);
+  if (n < 0) return 'p-danger';
+  if (n === 0) return 'p-warn';
+  if (n <= 7) return 'p-accent';
+  return 'p-neutral';
+}
+function saudacao() {
+  const h = new Date().getHours();
+  if (h >= 5 && h < 12) return 'Bom dia';
+  if (h >= 12 && h < 18) return 'Boa tarde';
+  return 'Boa noite';
+}
+const rotuloCurto = (nome) => String(nome || '').replace(/\s*\([^)]*\)\s*$/, '').trim().replace(/^Objetivo\s+/i, 'Obj. ');
+
+const DIAS_FALADOS = { segunda: 0, terca: 1, quarta: 2, quinta: 3, sexta: 4, sabado: 5, domingo: 6 };
+/** Tira uma data do fim do texto: "hoje", "amanhã", "sexta", "15/01" ou "15/01/2027". */
+function extrairData(texto, h) {
+  const t = String(texto || '').trim();
+  let m = /\s+(\d{1,2})\/(\d{1,2})(?:\/(\d{2}|\d{4}))?$/.exec(t);
+  if (m) {
+    const dia = +m[1], mes = +m[2], ano = m[3];
+    const a = ano ? (ano.length === 2 ? 2000 + +ano : +ano) : h.getFullYear();
+    let d = new Date(a, mes - 1, dia);
+    if (d.getMonth() !== mes - 1 || d.getDate() !== dia) return [t, null];
+    if (!ano && d < h) d = new Date(a + 1, mes - 1, dia);
+    return [t.slice(0, m.index).replace(/^[\s,-]+|[\s,-]+$/g, ''), d];
+  }
+  const base = semAcento(t);
+  m = /\s+(hoje|amanha|segunda|terca|quarta|quinta|sexta|sabado|domingo)(?:-feira)?$/.exec(base);
+  if (m) {
+    const w = m[1];
+    let d;
+    if (w === 'hoje') d = h;
+    else if (w === 'amanha') d = somaDias(h, 1);
+    else d = somaDias(h, ((DIAS_FALADOS[w] - diaSemana(h) + 7) % 7) || 7);
+    return [t.slice(0, m.index).replace(/^[\s,-]+|[\s,-]+$/g, ''), d];
+  }
+  return [t, null];
+}
+
+// ------------------------------------------------------------------ estado
+const S = {
+  secoes: [], itens: [], meta: {}, foco: [],
+  pagina: 'visao', busca: '', ocultar: false, tema: 'claro',
+  pronto: false, carregadoEm: 0,
+};
+let sb = null;
+let destaque = 0;       // item recém-criado: pisca uma vez na lista
+let acabouDeMarcar = 0; // item recém-marcado: anima o check
+let proxK = 1;
+const porK = new Map();
+
+const lerLocal = (k, padrao) => { try { const v = localStorage.getItem(k); return v == null ? padrao : v; } catch (e) { return padrao; } };
+const gravarLocal = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* sem armazenamento */ } };
+
+function novoK(it) { it._k = proxK++; porK.set(it._k, it); return it; }
+const secao = (id) => S.secoes.find((s) => s.id === id);
+const filhosDe = (it) => S.itens.filter((f) => f.paiK === it._k);
+
+function ordenarItens(lista) {
+  // como no app antigo: grupos na ordem em que apareceram (menor id), depois ordem e id
+  const minGrupo = new Map();
+  for (const i of S.itens) {
+    const chave = i.secao_id + '|' + (i.subsecao || '');
+    const v = idOrdem(i);
+    if (!minGrupo.has(chave) || v < minGrupo.get(chave)) minGrupo.set(chave, v);
+  }
+  return lista.slice().sort((a, b) =>
+    (a.secao_id - b.secao_id) ||
+    (minGrupo.get(a.secao_id + '|' + (a.subsecao || '')) - minGrupo.get(b.secao_id + '|' + (b.subsecao || ''))) ||
+    (a.ordem - b.ordem) || (idOrdem(a) - idOrdem(b)));
+}
+// itens novos (ainda sem id do banco) vão para o fim
+const idOrdem = (i) => (i.id > 0 ? i.id : 1e12 + i._k);
+const porOrdem = (a, b) => (a.ordem - b.ordem) || (idOrdem(a) - idOrdem(b));
+
+const itensDaSecao = (sid) => ordenarItens(S.itens.filter((i) => i.secao_id === sid));
+function gruposDaSecao(sid) {
+  const out = [];
+  for (const i of itensDaSecao(sid)) if (i.subsecao && !out.includes(i.subsecao)) out.push(i.subsecao);
+  return out;
+}
+function proximaOrdem(sid, sub) {
+  let m = 0;
+  for (const i of S.itens) if (i.secao_id === sid && (i.subsecao || '') === (sub || '') && i.ordem > m) m = i.ordem;
+  return m + 1;
+}
+function progresso(sid) {
+  let f = 0, t = 0;
+  for (const i of S.itens) if (i.secao_id === sid && !i.paiK) { t++; if (i.feito) f++; }
+  return [f, t];
+}
+function itensPorTipo(tipo, soPendentes) {
+  const ids = new Set(S.secoes.filter((s) => s.tipo === tipo).map((s) => s.id));
+  return S.itens.filter((i) => ids.has(i.secao_id) && (!soPendentes || !i.feito)).sort(porOrdem);
+}
+
+function infoSecoes() {
+  const out = {};
+  let n = 0;
+  for (const s of S.secoes) {
+    const t = TIPOS[s.tipo] || TIPOS.normal;
+    let cor = t.cor, icone = t.icone;
+    if (s.tipo === 'normal' || !TIPOS[s.tipo]) {
+      cor = CORES_NORMAIS[n % CORES_NORMAIS.length];
+      n++;
+      const nm = semAcento(s.nome);
+      for (const [chaves, ic] of [
+        [['unip', 'formar', 'faculdade', 'curso', 'estud', 'escola'], 'school'],
+        [['ganhar', 'dinheiro', 'carreira', 'renda', 'trabalho', 'emprego'], 'trending_up'],
+        [['pessoal', 'saude', 'vida', 'habito'], 'self_improvement'],
+        [['casa', 'familia'], 'home'],
+      ]) { if (chaves.some((c) => nm.includes(c))) { icone = ic; break; } }
+    }
+    out[s.id] = { icone, cor, rotulo: t.rotulo, tipo: s.tipo };
+  }
+  return out;
+}
+
+// ------------------------------------------------------------------ gravação (fila)
+let fila = Promise.resolve();
+let pendentes = 0;
+let falhou = false;
+
+function checar(r) { if (r && r.error) throw r.error; return r; }
+
+/** Põe uma gravação na fila. fn roda quando chegar a vez dela, na ordem. */
+function gravar(fn) {
+  pendentes++;
+  marcarSalvando();
+  const p = fila.then(async () => {
+    try { checar(await fn()); } catch (e) {
+      console.error('Falha ao salvar:', e);
+      falhou = true;
+      avisoErro();
+    } finally { pendentes--; marcarSalvando(); }
+  });
+  fila = p;
+  return p;
+}
+
+function marcarSalvando() {
+  document.querySelectorAll('[data-salvando]').forEach((el) => {
+    el.textContent = falhou ? 'Erro ao salvar' : (pendentes > 0 ? 'Salvando…' : 'Organização pessoal');
+    el.classList.toggle('sv-on', pendentes > 0);
+    el.classList.toggle('sv-err', falhou);
+  });
+}
+
+function avisoErro() {
+  toast('Não consegui salvar a última mudança. Confira a internet e recarregue a página.', 'error', 8000,
+    { rotulo: 'Recarregar', fn: () => location.reload() });
+}
+
+window.addEventListener('beforeunload', (e) => {
+  if (pendentes > 0) { e.preventDefault(); e.returnValue = ''; }
+});
+
+const linhaItem = (it) => ({
+  secao_id: it.secao_id, subsecao: it.subsecao, titulo: it.titulo, notas: it.notas, data: it.data,
+  feito: it.feito, feito_em: it.feito_em, repete_semanal: it.repete_semanal,
+  parent_id: it.paiK ? (porK.get(it.paiK) || {}).id || null : null,
+  ordem: it.ordem, criado_em: it.criado_em, atualizado_em: it.atualizado_em,
+});
+
+function salvarItem(it, campos) {
+  gravar(() => {
+    if (!(it.id > 0)) return null; // criação falhou antes: nada a fazer
+    const c = Object.assign({}, campos);
+    if ('paiK' in c) { c.parent_id = c.paiK ? porK.get(c.paiK).id : null; delete c.paiK; }
+    return sb.from('itens').update(c).eq('id', it.id);
+  });
+}
+
+function criarItemNoBanco(it) {
+  gravar(async () => {
+    const pai = it.paiK ? porK.get(it.paiK) : null;
+    if (pai && !(pai.id > 0)) return null;
+    const r = checar(await sb.from('itens').insert(linhaItem(it)).select().single());
+    it.id = r.data.id;
+    return null;
+  });
+}
+
+function salvarMeta(chave, valorFn) {
+  gravar(() => sb.from('meta').upsert({ chave, valor: typeof valorFn === 'function' ? valorFn() : valorFn }));
+}
+
+// ------------------------------------------------------------------ ações nos dados
+function metaGet(chave) { return S.meta[chave] == null ? null : S.meta[chave]; }
+function metaSet(chave, valor) { S.meta[chave] = valor; salvarMeta(chave, valor); }
+
+function focoSalvar() {
+  const ks = S.foco.slice();
+  S.meta[FOCO] = ks.map((k) => (porK.get(k) || {}).id).filter((i) => i > 0).join(',');
+  salvarMeta(FOCO, () => ks.map((k) => (porK.get(k) || {}).id).filter((i) => i > 0).join(','));
+}
+
+/** Tira do foco itens apagados ou que já estão numa seção de ativos. */
+function limparFoco() {
+  const ativos = new Set(S.secoes.filter((s) => s.tipo === 'ativos').map((s) => s.id));
+  const vivos = S.foco.filter((k, i, a) => a.indexOf(k) === i && porK.has(k) && S.itens.includes(porK.get(k)) && !ativos.has(porK.get(k).secao_id));
+  if (vivos.length !== S.foco.length) { S.foco = vivos; focoSalvar(); }
+}
+
+function marcarFeito(it, feito) {
+  it.feito = feito ? 1 : 0;
+  it.feito_em = feito ? agora() : null;
+  it.atualizado_em = agora();
+  salvarItem(it, { feito: it.feito, feito_em: it.feito_em, atualizado_em: it.atualizado_em });
+}
+
+function atualizarItem(it, campos) {
+  Object.assign(it, campos);
+  it.atualizado_em = agora();
+  salvarItem(it, Object.assign({}, campos, { atualizado_em: it.atualizado_em }));
+}
+
+function criarItem(secaoId, titulo, opts) {
+  const o = opts || {};
+  const s = secao(secaoId);
+  const t = agora();
+  const sub = o.subsecao || null;
+  const it = novoK({
+    id: 0, secao_id: secaoId, subsecao: sub, titulo, notas: o.notas || null, data: o.data || null,
+    feito: 0, feito_em: null,
+    repete_semanal: o.repete_semanal == null ? (s && s.tipo === 'rotina' ? 1 : 0) : (o.repete_semanal ? 1 : 0),
+    paiK: o.paiK || null, ordem: proximaOrdem(secaoId, sub), criado_em: t, atualizado_em: t,
+  });
+  S.itens.push(it);
+  criarItemNoBanco(it);
+  destaque = it._k;
+  return it;
+}
+
+function excluirItem(it) {
+  const apagar = [it, ...filhosDe(it)];
+  S.itens = S.itens.filter((i) => !apagar.includes(i));
+  gravar(() => (it.id > 0 ? sb.from('itens').delete().eq('id', it.id) : null));
+  limparFoco();
+}
+
+function moverItem(it, direcao) {
+  const irmaos = S.itens.filter((i) => i.secao_id === it.secao_id && (i.subsecao || '') === (it.subsecao || '') && (i.paiK || 0) === (it.paiK || 0)).sort(porOrdem);
+  const i = irmaos.indexOf(it), j = i + direcao;
+  if (j < 0 || j >= irmaos.length) return false;
+  [irmaos[i], irmaos[j]] = [irmaos[j], irmaos[i]];
+  irmaos.forEach((x, pos) => { if (x.ordem !== pos + 1) { x.ordem = pos + 1; salvarItem(x, { ordem: x.ordem }); } });
+  return true;
+}
+
+function resetarRotinaSePreciso() {
+  const seg = iso(segundaDaSemana(hoje()));
+  const ultimo = metaGet('ultimo_reset_rotina');
+  if (ultimo && ultimo >= seg) return false;
+  const t = agora();
+  for (const i of S.itens) if (i.repete_semanal && i.feito) { i.feito = 0; i.feito_em = null; i.atualizado_em = t; }
+  gravar(() => sb.from('itens').update({ feito: 0, feito_em: null, atualizado_em: t }).eq('repete_semanal', 1).eq('feito', 1));
+  metaSet('ultimo_reset_rotina', seg);
+  return true;
+}
+
+// ------------------------------------------------------------------ carregar
+async function carregar() {
+  const [a, b, c] = await Promise.all([
+    sb.from('secoes').select('*').order('ordem').order('id'),
+    sb.from('itens').select('*').order('id'),
+    sb.from('meta').select('*'),
+  ]);
+  for (const r of [a, b, c]) checar(r);
+  porK.clear();
+  S.secoes = a.data.map((s) => Object.assign({}, s));
+  const itens = b.data.map((i) => novoK(Object.assign({}, i, {
+    feito: i.feito ? 1 : 0, repete_semanal: i.repete_semanal ? 1 : 0, ordem: +i.ordem || 0,
+  })));
+  const kPorId = new Map(itens.map((i) => [i.id, i._k]));
+  for (const i of itens) i.paiK = i.parent_id ? (kPorId.get(i.parent_id) || null) : null;
+  S.itens = itens;
+  S.meta = {};
+  for (const m of c.data) S.meta[m.chave] = m.valor;
+  S.foco = String(S.meta[FOCO] || '').split(',').map((x) => kPorId.get(+x)).filter(Boolean);
+  S.carregadoEm = Date.now();
+  resetarRotinaSePreciso();
+  limparFoco();
+}
+
+// ------------------------------------------------------------------ pedaços de HTML
+const animar = () => !!(window.matchMedia && !window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+const ICONE_CHECK = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5.6 10.4l2.9 2.9 5.9-6.2"/></svg>';
+const mi = (nome, cls) => `<span class="mi${cls ? ' ' + cls : ''}" aria-hidden="true">${nome}</span>`;
+
+function htmlItem(it, h, o) {
+  const op = o || {};
+  const feito = !!it.feito;
+  const partes = [];
+  const d = paraData(it.data);
+  if (d) partes.push(`<span class="pill ${classeData(d, h, feito)}">${mi('calendar_today')}${dataCurta(d)}<i>${relativo(d, h)}</i></span>`);
+  if (it.repete_semanal && op.mostrarSemanal !== false) partes.push(`<span class="pill p-teal">${mi('autorenew')}semanal</span>`);
+  if (op.nomeSecao && op.info) partes.push(`<span class="pill p-sec" style="--c:${op.info.cor}"><b class="dot"></b>${esc(op.nomeSecao)}</span>`);
+  if (it.notas) {
+    const nota = String(it.notas).trim().replace(/\n/g, ' ');
+    partes.push(`<span class="note">${mi('notes')}<span>${esc(nota.slice(0, 90))}${nota.length > 90 ? '…' : ''}</span></span>`);
+  }
+  const meta = partes.length ? `<div class="it-m">${partes.join('')}</div>` : '';
+  return `<div class="it${feito ? ' done' : ''}" data-act="editar"><div class="it-t">${esc(it.titulo)}</div>${meta}</div>`;
+}
+
+function linhaHTML(it, h, o) {
+  const op = o || {};
+  const mover = op.mover !== false, sub = op.sub !== false && !op.filho;
+  const extra = (it._k === destaque ? ' novo' : '') + (it._k === acabouDeMarcar ? ' marcou' : '');
+  return `<div class="row${op.filho ? ' filho' : ''}${extra}" data-k="${it._k}">`
+    + `<button class="ck${it.feito ? ' on' : ''}" data-act="check" role="checkbox" aria-checked="${it.feito ? 'true' : 'false'}" aria-label="${it.feito ? 'Reabrir' : 'Concluir'}: ${esc(it.titulo)}">${ICONE_CHECK}</button>`
+    + htmlItem(it, h, { info: op.info, nomeSecao: op.nomeSecao, mostrarSemanal: !(op.info && op.info.tipo === 'rotina') })
+    + `<div class="acts">`
+    + (mover ? `<button class="ib so-pc" data-act="subir" title="Subir">${mi('keyboard_arrow_up')}</button><button class="ib so-pc" data-act="descer" title="Descer">${mi('keyboard_arrow_down')}</button>` : '')
+    + (sub ? `<button class="ib so-pc" data-act="sub" title="Adicionar subtópico">${mi('subdirectory_arrow_right')}</button>` : '')
+    + `<button class="ib" data-act="editar" title="Editar, mover ou excluir">${mi('more_horiz')}</button>`
+    + `</div></div>`;
+}
+
+function arvore(itens) {
+  const ks = new Set(itens.map((i) => i._k));
+  const filhos = new Map();
+  const topo = [];
+  for (const i of itens) {
+    if (i.paiK && ks.has(i.paiK)) { if (!filhos.has(i.paiK)) filhos.set(i.paiK, []); filhos.get(i.paiK).push(i); } else topo.push(i);
+  }
+  for (const l of filhos.values()) l.sort(porOrdem);
+  return [topo, filhos];
+}
+
+function listaHTML(itens, h, ocultar, o) {
+  const op = o || {};
+  const [topo, filhos] = arvore(itens);
+  let html = '', n = 0;
+  for (const it of topo) {
+    if (ocultar && it.feito) continue;
+    const inf = op.info ? op.info[it.secao_id] : null;
+    html += linhaHTML(it, h, { mover: op.mover, info: inf, nomeSecao: op.nomes ? op.nomes[it.secao_id] : null });
+    n++;
+    for (const f of filhos.get(it._k) || []) {
+      if (ocultar && f.feito) continue;
+      html += linhaHTML(f, h, { filho: true, mover: op.mover, info: inf });
+    }
+  }
+  return [html, n];
+}
+
+function cabecalhoCard(titulo, icone, cor, direita, sub) {
+  return `<div class="ch"><div class="ch-l"><span class="ch-ic" style="--c:${cor}">${mi(icone)}</span><div><div class="ch-t">${esc(titulo)}</div>`
+    + (sub ? `<div class="ch-s">${sub}</div>` : '') + `</div></div><div class="ch-r">${direita || ''}</div></div>`;
+}
+const vazio = (texto, icone, sub) => `<div class="empty">${mi(icone || 'check_circle')}<div><b>${esc(texto)}</b>${sub ? `<span>${sub}</span>` : ''}</div></div>`;
+const addRapido = (chave, secaoId, sub, placeholder) =>
+  `<label class="qa">${mi('add')}<input type="text" enterkeyhint="done" autocomplete="off" data-qa="${chave}" data-sec="${secaoId}" data-sub="${esc(sub == null ? '' : sub)}" placeholder="${esc(placeholder)}"></label>`;
+function anel(pct, tam, traco, cor, texto, sub) {
+  const p = Math.max(0, Math.min(1, pct)) * 100;
+  return `<div class="ring" style="--s:${tam}px;--w:${traco}px;--p:${p.toFixed(1)};--rc:${cor}"><div class="ring-c"><b>${esc(texto)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</div></div>`;
+}
+const barra = (pct, cor) => `<div class="bar"><span style="width:${(Math.max(0, Math.min(1, pct)) * 100).toFixed(1)}%;background:${cor}"></span></div>`;
+
+// ------------------------------------------------------------------ páginas
+const palavras = (t) => new Set((semAcento(t).match(/[a-z0-9]+/g) || []).filter((p) => p.length >= 5));
+function repetido(it, mostrados) {
+  const pi = palavras(it.titulo);
+  return mostrados.some((m) => it === m || (it.data && it.data === m.data && [...palavras(m.titulo)].some((p) => pi.has(p))));
+}
+
+function paginaInicio(info, h, ocultar) {
+  const nome = metaGet('nome') || NOME_PADRAO;
+  const ativos = itensPorTipo('ativos', false);
+  const rotina = itensPorTipo('rotina', false);
+  const fim7 = somaDias(h, 7);
+  const seg = segundaDaSemana(h);
+  const secAtivos = S.secoes.find((s) => s.tipo === 'ativos');
+  const foco = S.foco.map((k) => porK.get(k)).filter((i) => i && !ativos.includes(i));
+  const revisou = metaGet(REVISAO) === iso(seg);
+  const nomeSec = (it) => rotuloCurto((secao(it.secao_id) || {}).nome);
+
+  let html = `<div class="simples"><div class="home-h"><div class="home-d">${DIAS[diaSemana(h)][0].toUpperCase() + DIAS[diaSemana(h)].slice(1)}, ${h.getDate()} de ${MESES[h.getMonth()]}</div><h1>${saudacao()}, ${esc(nome)}</h1></div>`;
+
+  if (!revisou) {
+    html += `<div class="semana"><div class="sem"><span class="sem-ic">${mi('bolt')}</span><div><b>Semana nova</b><span>A rotina recomeçou. Escolha o que fica no foco.</span></div></div>`
+      + `<div class="sem-b"><button class="btn primary" data-act="foco">${mi('checklist')}Escolher</button><button class="ib" data-act="semana-fechar" title="Agora não">${mi('close')}</button></div></div>`;
+  }
+
+  // Ativos agora
+  const nPa = ativos.concat(foco).filter((a) => !a.feito).length;
+  html += `<section class="card">` + cabecalhoCard('Ativos agora', 'bolt', TIPOS.ativos.cor, `<span class="count">${nPa}</span>`, 'O que está na sua mão esta semana');
+  const vis = ativos.filter((a) => !(ocultar && a.feito));
+  const visFoco = foco.filter((f) => !(ocultar && f.feito));
+  if (vis.length || visFoco.length) {
+    for (const it of vis) html += linhaHTML(it, h, { mover: false, sub: false, info: info[it.secao_id] });
+    for (const it of visFoco) html += linhaHTML(it, h, { mover: false, sub: false, info: info[it.secao_id], nomeSecao: nomeSec(it) });
+  } else html += vazio('Nada ativo agora', 'bolt', 'Escolha o que vai ter a sua atenção nesta semana.');
+  if (secAtivos) html += addRapido('ativos', secAtivos.id, null, 'Adicionar ativo · ex.: ligar na UNIP sexta');
+  html += `<button class="link-btn" data-act="foco">${mi('checklist')}Escolher das outras seções</button></section>`;
+
+  // Rotina
+  const feitos = rotina.filter((r) => r.feito).length, total = rotina.length;
+  html += `<section class="card">` + cabecalhoCard('Rotina da semana', 'autorenew', TIPOS.rotina.cor,
+    `<span class="count${total && feitos === total ? ' c-ok' : ''}">${feitos} de ${total}</span>`, 'Recomeça sozinha toda segunda');
+  const visR = rotina.filter((r) => !(ocultar && r.feito));
+  if (visR.length) for (const it of visR) html += linhaHTML(it, h, { mover: false, sub: false, info: info[it.secao_id] });
+  else if (rotina.length) html += vazio('Rotina da semana completa', 'celebration', `Ela recomeça na segunda, ${dataCurta(somaDias(seg, 7))}.`);
+  else html += vazio('Sem rotina ainda', 'autorenew', 'Adicione na seção Rotina o que se repete toda semana.');
+  html += `</section>`;
+
+  // Próximos 7 dias (atrasados no topo), sem repetir o que já está acima
+  const mostrados = ativos.concat(foco, rotina);
+  const comData = S.itens.filter((i) => !i.feito && paraData(i.data));
+  const porData = (a, b) => (a.data < b.data ? -1 : a.data > b.data ? 1 : idOrdem(a) - idOrdem(b));
+  const hIso = iso(h), fIso = iso(fim7);
+  const atrasados = comData.filter((i) => i.data.slice(0, 10) < hIso).sort(porData).filter((i) => !repetido(i, mostrados));
+  const proximos = comData.filter((i) => i.data.slice(0, 10) >= hIso && i.data.slice(0, 10) <= fIso).sort(porData).filter((i) => !repetido(i, mostrados));
+  const unicos = [];
+  for (const i of atrasados.concat(proximos)) if (!repetido(i, unicos)) unicos.push(i);
+  const nAtr = unicos.filter((i) => paraData(i.data) < h).length;
+  const dir = nAtr ? `<span class="count c-danger">${nAtr} atrasado${nAtr > 1 ? 's' : ''}</span>` : (unicos.length ? `<span class="count">${unicos.length}</span>` : '');
+  html += `<section class="card">` + cabecalhoCard('Próximos 7 dias', 'event_upcoming', '#0EA5E9', dir, `Até ${DIAS_CURTOS[diaSemana(fim7)]}, ${pad(fim7.getDate())}/${pad(fim7.getMonth() + 1)}`);
+  if (unicos.length) for (const it of unicos) html += linhaHTML(it, h, { mover: false, sub: false, info: info[it.secao_id], nomeSecao: nomeSec(it) });
+  else html += `<div class="home-livre">Nenhum outro prazo nesta semana.</div>`;
+  html += `</section></div>`;
+  return html;
+}
+
+function paginaSecao(sec, info, h, ocultar) {
+  const inf = info[sec.id];
+  const itens = itensDaSecao(sec.id);
+  const topo = itens.filter((i) => !i.paiK);
+  const f = topo.filter((i) => i.feito).length, t = topo.length;
+  const pct = t ? f / t : 0;
+  const ideia = sec.tipo === 'ideias';
+  const chips = [`<span class="pill p-sec" style="--c:${inf.cor}"><b class="dot"></b>${esc(inf.rotulo)}</span>`];
+  if (sec.tipo === 'rotina') {
+    const seg = segundaDaSemana(h), dom = somaDias(seg, 6);
+    chips.push(`<span class="pill p-teal">${mi('autorenew')}semana de ${pad(seg.getDate())}/${pad(seg.getMonth() + 1)} a ${pad(dom.getDate())}/${pad(dom.getMonth() + 1)}</span>`);
+  }
+  chips.push(`<span class="pill p-neutral">${plural(itens.length, 'item', 'itens')}</span>`);
+  let desc = sec.descricao || (ideia ? 'estacionado' : '');
+  let html = `<div class="pagina"><div class="sh${ideia ? ' sh-ideia' : ''}" style="--c:${inf.cor}"><div class="sh-l"><div class="sh-ic">${mi(inf.icone)}</div><div><h1>${esc(sec.nome)}</h1>`
+    + (desc ? `<p>${esc(desc[0].toUpperCase() + desc.slice(1))}</p>` : '')
+    + `<div class="chips">${chips.join('')}</div></div></div><div class="sh-r">${ideia ? '' : anel(pct, 72, 7, inf.cor, `${Math.round(pct * 100)}%`, `${f} de ${t}`)}</div></div>`;
+  html += `<div class="acoes"><button class="btn primary" data-act="novo" data-sec="${sec.id}">${mi('add')}Novo item</button><button class="btn" data-act="editar-secao" data-sec="${sec.id}">${mi('tune')}Editar seção</button></div>`;
+  if (ideia) html += `<div class="banner">${mi('lightbulb')}<div><b>Ideias estacionadas.</b> Sem prazo e sem pressa. Quando uma virar prioridade, abra o item (${mi('more_horiz', 'inl')}) e mova para outra seção.</div></div>`;
+  if (sec.tipo === 'rotina') html += `<div class="banner b-teal">${mi('autorenew')}<div><b>Rotina semanal.</b> Os itens voltam a ficar pendentes sozinhos toda segunda-feira.</div></div>`;
+
+  const grupos = new Map();
+  for (const i of itens) { const g = i.subsecao || null; if (!grupos.has(g)) grupos.set(g, []); grupos.get(g).push(i); }
+  if (!grupos.size) grupos.set(null, []);
+  const soUm = grupos.size === 1 && grupos.has(null);
+  let gi = 0;
+  for (const [nomeG, lst] of grupos) {
+    const topoG = lst.filter((i) => !i.paiK);
+    const fg = topoG.filter((i) => i.feito).length;
+    html += `<section class="card${ideia ? ' card-ideia' : ''}">`;
+    if (!soUm) {
+      html += `<div class="gh"><div class="gh-t">${esc(nomeG || 'Geral')}</div>${ideia ? '' : `<span class="count">${fg}/${topoG.length}</span>`}</div>`
+        + (ideia || !topoG.length ? '' : barra(fg / topoG.length, inf.cor));
+    }
+    const [lh, n] = listaHTML(lst, h, ocultar, { info });
+    html += lh;
+    if (lst.length && n === 0) html += vazio('Tudo concluído aqui', 'task_alt', `${plural(topoG.length, 'item concluído está oculto', 'itens concluídos estão ocultos')}.`);
+    else if (!lst.length) html += vazio('Nada por aqui ainda', inf.icone, 'Escreva abaixo e tecle Enter para adicionar o primeiro item.');
+    html += addRapido(`s${sec.id}g${gi}`, sec.id, nomeG, ideia ? 'Anotar uma ideia e teclar Enter' : 'Adicionar item e teclar Enter');
+    html += `</section>`;
+    gi++;
+  }
+  return html + `</div>`;
+}
+
+function paginaBusca(termo, info, h, ocultar) {
+  const alvo = semAcento(termo.trim());
+  const achados = ordenarItens(S.itens.filter((i) => semAcento(i.titulo).includes(alvo) || semAcento(i.notas).includes(alvo) || semAcento(i.subsecao).includes(alvo)));
+  let html = `<div class="pagina"><div class="sh" style="--c:var(--accent)"><div class="sh-l"><div class="sh-ic">${mi('search')}</div><div><h1>Resultados para “${esc(termo.trim())}”</h1><p>${plural(achados.length, 'item encontrado', 'itens encontrados')} em todas as seções</p></div></div></div>`;
+  if (!achados.length) return html + `<section class="card">${vazio('Nada encontrado', 'search_off', 'Tente outra palavra ou limpe a busca.')}</section></div>`;
+  for (const s of S.secoes) {
+    const lst = achados.filter((i) => i.secao_id === s.id);
+    if (!lst.length) continue;
+    const inf = info[s.id];
+    const [lh, n] = listaHTML(lst, h, ocultar, { mover: false, info });
+    html += `<section class="card">${cabecalhoCard(s.nome, inf.icone, inf.cor, `<span class="count">${lst.length}</span>`)}${lh}${n ? '' : vazio('Só itens concluídos (ocultos)', 'visibility_off')}</section>`;
+  }
+  return html + `</div>`;
+}
+
+function paginaGerenciar(info) {
+  let html = `<div class="pagina"><div class="sh" style="--c:var(--accent)"><div class="sh-l"><div class="sh-ic">${mi('tune')}</div><div><h1>Gerenciar seções</h1><p>Crie, renomeie, reordene ou exclua as seções do painel.</p></div></div></div>`
+    + `<div class="acoes"><button class="btn primary" data-act="nova-secao">${mi('add')}Nova seção</button></div><section class="card">`;
+  S.secoes.forEach((s, idx) => {
+    const inf = info[s.id];
+    const [f, t] = progresso(s.id);
+    const n = S.itens.filter((i) => i.secao_id === s.id).length;
+    html += `<div class="srow" data-sec="${s.id}"><div class="sr"><span class="pr-ic lg" style="--c:${inf.cor}">${mi(inf.icone)}</span><div><div class="sr-t">${esc(s.nome)}</div>`
+      + `<div class="sr-s"><span class="pill p-sec" style="--c:${inf.cor}"><b class="dot"></b>${esc(inf.rotulo)}</span><span>${plural(n, 'item', 'itens')}${s.tipo === 'ideias' ? '' : ` · ${f}/${t} concluídos`}</span>`
+      + (s.descricao ? `<span class="sr-d">${esc(s.descricao)}</span>` : '') + `</div></div></div>`
+      + `<div class="sacts"><button class="ib" data-act="sec-subir" title="Subir"${idx === 0 ? ' disabled' : ''}>${mi('keyboard_arrow_up')}</button>`
+      + `<button class="ib" data-act="sec-descer" title="Descer"${idx === S.secoes.length - 1 ? ' disabled' : ''}>${mi('keyboard_arrow_down')}</button>`
+      + `<button class="ib" data-act="editar-secao" data-sec="${s.id}" title="Renomear / mudar tipo">${mi('edit')}</button>`
+      + `<button class="ib" data-act="excluir-secao" data-sec="${s.id}" title="Excluir seção">${mi('delete')}</button></div></div>`;
+  });
+  if (!S.secoes.length) html += vazio('Nenhuma seção ainda', 'create_new_folder', 'Crie a primeira em “Nova seção”.');
+  return html + `</section></div>`;
+}
+
+// ------------------------------------------------------------------ moldura (barra lateral, topo do celular)
+function navBtn(pag, icone, rotulo, cor, cont) {
+  const ativo = S.pagina === pag && !S.busca;
+  return `<a class="nav${ativo ? ' on' : ''}" href="#/${pag === 'visao' ? '' : pag}" data-nav="${pag}">${mi(icone)}${cor ? '' : ''}<span class="nav-t">${esc(rotulo)}</span>${cont != null ? `<span class="nav-c">${cont}</span>` : ''}</a>`;
+}
+
+function moldura() {
+  return `<div class="layout">
+<aside class="lateral" id="lateral">
+  <div class="brand"><div class="logo">${mi('dashboard')}</div><div><div class="brand-t">Painel</div><div class="brand-s" data-salvando>Organização pessoal</div></div>
+    <button class="ib so-cel fechar-lat" data-act="fechar-lateral" title="Fechar">${mi('close')}</button></div>
+  <label class="busca">${mi('search')}<input type="search" id="busca" placeholder="Buscar itens…" autocomplete="off"></label>
+  <nav id="nav"></nav>
+  <div class="sb-bottom">
+    <button class="btn primary largo" data-act="novo">${mi('add')}Novo item</button>
+    <label class="toggle"><input type="checkbox" id="ocultar"><span class="tg"></span>Ocultar concluídos</label>
+    <div class="seg" role="radiogroup" aria-label="Tema">
+      <button role="radio" data-tema="claro">${mi('light_mode')}Claro</button>
+      <button role="radio" data-tema="escuro">${mi('dark_mode')}Escuro</button>
+    </div>
+    <button class="link-btn sair" data-act="sair">${mi('logout')}Sair</button>
+  </div>
+</aside>
+<div class="fundo-lat" data-act="fechar-lateral"></div>
+<div class="principal">
+  <header class="topo-cel">
+    <button class="ib grande" data-act="abrir-lateral" title="Menu">${mi('menu')}</button>
+    <div class="logo">${mi('dashboard')}</div><div class="topo-t">Painel</div>
+    <span class="topo-sv" data-salvando></span>
+    <button class="ib grande" data-act="tema" title="Trocar tema" id="btn-tema"></button>
+  </header>
+  <nav class="pilulas" id="pilulas"></nav>
+  <main id="main"></main>
+</div>
+<button class="fab" data-act="novo" title="Novo item">${mi('add')}</button>
+</div>`;
+}
+
+function desenharNav(info) {
+  let n = `<div class="nav-h">Navegação</div>` + navBtn('visao', 'space_dashboard', 'Início') + `<div class="nav-h">Seções</div>`;
+  let p = navBtn('visao', 'space_dashboard', 'Início');
+  for (const s of S.secoes) {
+    const [f, t] = progresso(s.id);
+    n += navBtn(String(s.id), info[s.id].icone, s.nome, info[s.id].cor, s.tipo === 'ideias' ? t : `${f}/${t}`);
+    p += navBtn(String(s.id), info[s.id].icone, rotuloCurto(s.nome));
+  }
+  n += `<div class="nav-sep"></div>` + navBtn('secoes', 'tune', 'Gerenciar seções');
+  p += navBtn('secoes', 'tune', 'Gerenciar');
+  const nav = document.getElementById('nav'), pil = document.getElementById('pilulas');
+  nav.innerHTML = n;
+  pil.innerHTML = p;
+  // cor do ícone de cada seção
+  for (const box of [nav, pil]) box.querySelectorAll('[data-nav]').forEach((a) => {
+    const id = +a.dataset.nav;
+    if (info[id]) a.querySelector('.mi').style.color = info[id].cor;
+  });
+  const on = pil.querySelector('.on');
+  if (on) pil.scrollLeft = Math.max(0, on.offsetLeft - (pil.clientWidth - on.offsetWidth) / 2);
+}
+
+function desenhar() {
+  if (!S.pronto) return;
+  const info = infoSecoes();
+  const h = hoje();
+  const ids = new Set(S.secoes.map((s) => String(s.id)));
+  if (!ids.has(S.pagina) && S.pagina !== 'visao' && S.pagina !== 'secoes') S.pagina = 'visao';
+  desenharNav(info);
+  // guarda o campo em uso (adicionar rápido) para continuar digitando depois de desenhar
+  const ativo = document.activeElement;
+  const qa = ativo && ativo.dataset ? ativo.dataset.qa : null;
+  const main = document.getElementById('main');
+  const rolagem = window.scrollY;
+  let html;
+  if (S.busca.trim()) html = paginaBusca(S.busca, info, h, S.ocultar);
+  else if (S.pagina === 'visao') html = paginaInicio(info, h, S.ocultar);
+  else if (S.pagina === 'secoes') html = paginaGerenciar(info);
+  else html = paginaSecao(secao(+S.pagina), info, h, S.ocultar);
+  main.innerHTML = html;
+  if (qa) { const el = main.querySelector(`[data-qa="${qa}"]`); if (el) el.focus({ preventScroll: true }); }
+  destaque = 0; acabouDeMarcar = 0;
+  window.scrollTo(0, rolagem);
+  document.getElementById('ocultar').checked = S.ocultar;
+  document.querySelectorAll('.seg [data-tema]').forEach((b) => b.setAttribute('aria-checked', b.dataset.tema === S.tema ? 'true' : 'false'));
+  document.getElementById('btn-tema').innerHTML = mi(S.tema === 'claro' ? 'dark_mode' : 'light_mode');
+  marcarSalvando();
+}
+
+// ------------------------------------------------------------------ navegação
+function lerRota() {
+  const r = location.hash.replace(/^#\/?/, '');
+  S.pagina = r === '' ? 'visao' : r;
+}
+window.addEventListener('hashchange', () => {
+  lerRota();
+  S.busca = '';
+  const b = document.getElementById('busca');
+  if (b) b.value = '';
+  fecharLateral();
+  desenhar();
+  window.scrollTo(0, 0);
+});
+const abrirLateral = () => document.body.classList.add('lat-aberta');
+const fecharLateral = () => document.body.classList.remove('lat-aberta');
+
+function aplicarTema(t) {
+  S.tema = t === 'escuro' ? 'escuro' : 'claro';
+  document.documentElement.dataset.tema = S.tema;
+  gravarLocal('painel_tema', S.tema);
+}
+
+// ------------------------------------------------------------------ avisos (toast)
+function toast(msg, icone, ms, acao) {
+  const box = document.getElementById('toasts');
+  const el = document.createElement('div');
+  el.className = 'toast' + (icone === 'error' ? ' t-err' : '');
+  el.innerHTML = mi(icone || 'check_circle') + `<span>${esc(msg)}</span>` + (acao ? `<button class="link-btn">${esc(acao.rotulo)}</button>` : '');
+  const sair = () => { if (!el.isConnected || el.classList.contains('saindo')) return; if (animar()) { el.classList.add('saindo'); setTimeout(() => el.remove(), 180); } else el.remove(); };
+  if (acao) el.querySelector('button').addEventListener('click', () => { sair(); acao.fn(); });
+  box.appendChild(el);
+  while (box.children.length > 3) box.firstChild.remove();
+  setTimeout(sair, ms || 2600);
+}
+
+// ------------------------------------------------------------------ diálogos
+const dlg = () => document.getElementById('dlg');
+let aoFechar = null;
+function abrirDialogo(titulo, icone, corpo, montar) {
+  const d = dlg();
+  vezDialogo++;
+  d.classList.remove('fechando');
+  d.innerHTML = `<form method="dialog" class="dlg-box" novalidate><div class="dlg-h">${mi(icone)}<h2>${esc(titulo)}</h2><button type="button" class="ib" data-fechar title="Fechar">${mi('close')}</button></div><div class="dlg-c">${corpo}</div></form>`;
+  if (!d.open) { if (d.showModal) d.showModal(); else d.setAttribute('open', ''); }
+  const form = d.querySelector('form');
+  d.querySelector('[data-fechar]').addEventListener('click', fecharDialogo);
+  if (montar) montar(form);
+  const primeiro = form.querySelector('[autofocus]');
+  if (primeiro && window.matchMedia && window.matchMedia('(min-width: 769px)').matches) primeiro.focus();
+}
+let vezDialogo = 0;
+function fecharDialogo() {
+  const d = dlg();
+  const minha = ++vezDialogo;
+  const terminar = () => {
+    if (minha !== vezDialogo) return; // outro diálogo abriu no meio
+    d.classList.remove('fechando');
+    if (d.open) { if (d.close) d.close(); else d.removeAttribute('open'); }
+    d.innerHTML = '';
+    if (aoFechar) { const f = aoFechar; aoFechar = null; f(); }
+  };
+  if (d.open && animar()) { d.classList.add('fechando'); setTimeout(terminar, 150); } else terminar();
+}
+dlg().addEventListener('click', (e) => { if (e.target === dlg()) fecharDialogo(); });
+dlg().addEventListener('cancel', (e) => { e.preventDefault(); fecharDialogo(); });
+
+const SEM_GRUPO = '__sem__', NOVO_GRUPO = '__novo__';
+function opcoesSecao(selecionada) {
+  return S.secoes.map((s) => `<option value="${s.id}"${s.id === selecionada ? ' selected' : ''}>${esc(s.nome)}</option>`).join('');
+}
+function opcoesGrupo(secId, atual) {
+  const gs = gruposDaSecao(secId);
+  return `<option value="${SEM_GRUPO}">— Sem grupo —</option>`
+    + gs.map((g) => `<option value="${esc(g)}"${g === atual ? ' selected' : ''}>${esc(g)}</option>`).join('')
+    + `<option value="${NOVO_GRUPO}">＋ Novo grupo…</option>`;
+}
+
+/** Formulário de item: novo, editar ou subtópico. */
+function dialogoItem(o) {
+  if (!S.secoes.length) { toast('Crie uma seção primeiro, em Gerenciar seções.', 'info'); return; }
+  const it = o.it || null;
+  const pai = it ? (it.paiK ? porK.get(it.paiK) : null) : (o.pai || null);
+  let secId = it ? it.secao_id : pai ? pai.secao_id : (o.secaoId && secao(o.secaoId) ? o.secaoId : S.secoes[0].id);
+  const sub = it ? it.subsecao : pai ? pai.subsecao : (o.subsecao || null);
+  const novoSimples = !it && !pai;
+  const h = hoje();
+  const rapidas = it ? (() => {
+    const tipo = (secao(it.secao_id) || {}).tipo;
+    let b = `<div class="dlg-rap-h">Ações rápidas</div><div class="rapido">`
+      + `<button type="button" class="chip-b ok" data-r="feito">${mi(it.feito ? 'undo' : 'check_circle')}${it.feito ? 'Reabrir' : 'Concluir'}</button>`;
+    if (tipo !== 'ativos' && tipo !== 'rotina' && !it.paiK) {
+      const noFoco = S.foco.includes(it._k);
+      b += `<button type="button" class="chip-b foco" data-r="foco">${mi('bolt')}${noFoco ? 'Tirar do foco' : 'Pôr no foco'}</button>`;
+    }
+    b += `<button type="button" class="chip-b" data-r="hoje">${mi('event')}Hoje</button><button type="button" class="chip-b" data-r="amanha">${mi('event')}Amanhã</button><button type="button" class="chip-b" data-r="segunda">${mi('event')}Segunda</button>`;
+    if (it.data) b += `<button type="button" class="chip-b" data-r="semdata">${mi('event_busy')}Sem data</button>`;
+    b += `</div><div class="rapido mov"><button type="button" class="btn sm" data-r="subir">${mi('arrow_upward')}Subir</button><button type="button" class="btn sm" data-r="descer">${mi('arrow_downward')}Descer</button>`
+      + (it.paiK ? '' : `<button type="button" class="btn sm" data-r="sub">${mi('subdirectory_arrow_right')}Subtópico</button>`) + `</div>`;
+    return b;
+  })() : '';
+  const ctx = (!it && pai) ? `<div class="dlg-ctx">${mi('subdirectory_arrow_right')}Subtópico de <b>${esc(pai.titulo)}</b></div>` : '';
+  const dataAtual = it ? paraData(it.data) : null;
+  const repPadrao = it ? !!it.repete_semanal : ((secao(secId) || {}).tipo === 'rotina');
+  const travado = !!pai;
+  const campoSecao = `<label class="campo"><span>Seção</span><select name="secao"${travado ? ' disabled' : ''}>${opcoesSecao(secId)}</select></label>`;
+  const campoGrupo = `<label class="campo"><span>Grupo</span><select name="grupo"${travado ? ' disabled' : ''}>${opcoesGrupo(secId, sub)}</select></label>`;
+  const detalhes = `${novoSimples ? '' : `<div class="duas">${campoSecao}${campoGrupo}</div>`}${novoSimples ? campoGrupo : ''}
+    <label class="campo novo-grupo" hidden><span>Nome do novo grupo</span><input type="text" name="novogrupo" placeholder="Ex.: Estágio UNIP"></label>
+    <div class="duas">
+      <div class="campo"><label class="toggle"><input type="checkbox" name="temdata"${dataAtual ? ' checked' : ''}><span class="tg"></span>Tem data</label>
+        <input type="date" name="data" value="${iso(dataAtual || h)}"${dataAtual ? '' : ' hidden'}></div>
+      <div class="campo"><label class="toggle" title="Volta a ficar pendente toda segunda-feira."><input type="checkbox" name="rep"${repPadrao ? ' checked' : ''}><span class="tg"></span>Repete toda semana</label></div>
+    </div>
+    <label class="campo"><span>Notas</span><textarea name="notas" rows="3" placeholder="Detalhes, links, próximos passos…">${esc(it ? it.notas || '' : '')}</textarea></label>`;
+  const corpo = `${rapidas}${ctx}
+    <label class="campo"><span>Título</span><input type="text" name="titulo" value="${esc(it ? it.titulo : '')}" placeholder="O que precisa ser feito?" autocomplete="off" autofocus></label>
+    ${novoSimples ? campoSecao + `<details class="det"><summary>${mi('tune')}Data, grupo e notas</summary><div class="det-c">${detalhes}</div></details>` : detalhes}
+    <div class="erro" hidden></div>
+    <div class="confirma" hidden></div>
+    <div class="dlg-foot">${it ? `<button type="button" class="btn perigo-t" data-r="excluir">${mi('delete')}Excluir</button>` : '<div class="dlg-hint">Dica: escreva a data no fim, como <kbd>sexta</kbd> ou <kbd>15/01</kbd>.</div>'}
+      <button type="submit" class="btn primary">${mi('check')}${it ? 'Salvar' : 'Adicionar'}</button></div>`;
+  const titulo = it ? 'Editar item' : pai ? 'Novo subtópico' : 'Novo item';
+  abrirDialogo(titulo, it ? 'edit_note' : pai ? 'subdirectory_arrow_right' : 'add_task', corpo, (f) => {
+    const selSec = f.elements.secao, selGrp = f.elements.grupo, ng = f.querySelector('.novo-grupo');
+    let repMexido = false;
+    f.elements.rep.addEventListener('change', () => { repMexido = true; });
+    selSec.addEventListener('change', () => {
+      secId = +selSec.value;
+      selGrp.innerHTML = opcoesGrupo(secId, secId === (it ? it.secao_id : -1) ? sub : null);
+      ng.hidden = true;
+      if (!it && !repMexido) f.elements.rep.checked = (secao(secId) || {}).tipo === 'rotina';
+    });
+    selGrp.addEventListener('change', () => { ng.hidden = selGrp.value !== NOVO_GRUPO; if (!ng.hidden) f.elements.novogrupo.focus(); });
+    f.elements.temdata.addEventListener('change', () => { f.elements.data.hidden = !f.elements.temdata.checked; });
+
+    f.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-r]');
+      if (!b) return;
+      const r = b.dataset.r;
+      if (r === 'feito') { marcarFeito(it, !it.feito); fecharDialogo(); toast(it.feito ? 'Concluído. Boa!' : 'Reaberto.', it.feito ? 'check_circle' : 'undo'); }
+      else if (r === 'foco') {
+        const no = S.foco.includes(it._k);
+        S.foco = no ? S.foco.filter((k) => k !== it._k) : S.foco.concat(it._k);
+        focoSalvar(); fecharDialogo(); toast(no ? 'Saiu do foco da semana.' : 'Está no foco da semana.', 'bolt');
+      } else if (r === 'hoje' || r === 'amanha' || r === 'segunda') {
+        const d = r === 'hoje' ? h : r === 'amanha' ? somaDias(h, 1) : proximaSegunda(h);
+        atualizarItem(it, { data: iso(d) }); fecharDialogo(); toast(`Data: ${dataCurta(d)}`, 'event');
+      } else if (r === 'semdata') { atualizarItem(it, { data: null }); fecharDialogo(); toast('Data removida.', 'event_busy'); }
+      else if (r === 'subir' || r === 'descer') {
+        moverItem(it, r === 'subir' ? -1 : 1); fecharDialogo();
+        toast(r === 'subir' ? 'Item movido para cima.' : 'Item movido para baixo.', r === 'subir' ? 'arrow_upward' : 'arrow_downward');
+      } else if (r === 'sub') { aoFechar = () => dialogoItem({ pai: it }); fecharDialogo(); return; }
+      else if (r === 'excluir') {
+        const n = filhosDe(it).length;
+        const box = f.querySelector('.confirma');
+        box.hidden = false;
+        box.innerHTML = `<div class="dlg-danger">${mi('warning')}<div><b>Excluir este item?</b><span>${esc(it.titulo)}.${n ? ' ' + esc(plural(n, 'subtópico também será apagado', 'subtópicos também serão apagados')) + '.' : ''} Não dá para desfazer.</span></div></div>`
+          + `<div class="dlg-foot dir"><button type="button" class="btn" data-r="cancelar">Cancelar</button><button type="button" class="btn primary perigo" data-r="excluir-sim">${mi('delete')}Sim, excluir</button></div>`;
+        f.querySelector('.dlg-foot:not(.dir)').hidden = true;
+        return;
+      } else if (r === 'cancelar') { f.querySelector('.confirma').hidden = true; f.querySelector('.dlg-foot:not(.dir)').hidden = false; return; }
+      else if (r === 'excluir-sim') { excluirItem(it); fecharDialogo(); toast('Item excluído.', 'delete'); }
+      else return;
+      desenhar();
+    });
+
+    f.addEventListener('submit', (e) => {
+      e.preventDefault();
+      let t = f.elements.titulo.value.trim();
+      const erro = f.querySelector('.erro');
+      if (!t) { erro.hidden = false; erro.textContent = 'Dê um título ao item.'; f.elements.titulo.focus(); return; }
+      const sec = pai ? pai.secao_id : +selSec.value;
+      let subFinal;
+      if (pai) subFinal = pai.subsecao;
+      else if (selGrp.value === NOVO_GRUPO) subFinal = f.elements.novogrupo.value.trim() || null;
+      else if (selGrp.value === SEM_GRUPO) subFinal = null;
+      else subFinal = selGrp.value;
+      let dataStr = f.elements.temdata.checked && f.elements.data.value ? f.elements.data.value : null;
+      if (!it && !dataStr) { const [tt, d] = extrairData(t, h); if (d && tt) { t = tt; dataStr = iso(d); } }
+      const notas = f.elements.notas.value.trim() || null;
+      const rep = f.elements.rep.checked ? 1 : 0;
+      if (it) {
+        const campos = { titulo: t, notas, data: dataStr, repete_semanal: rep };
+        if (!it.paiK) {
+          const mudou = sec !== it.secao_id || subFinal !== it.subsecao;
+          Object.assign(campos, { secao_id: sec, subsecao: subFinal });
+          if (mudou) campos.ordem = proximaOrdem(sec, subFinal);
+        }
+        atualizarItem(it, campos);
+        if (!it.paiK) for (const fi of filhosDe(it)) if (fi.secao_id !== sec || fi.subsecao !== subFinal) atualizarItem(fi, { secao_id: sec, subsecao: subFinal });
+        limparFoco();
+        toast('Alterações salvas.');
+      } else {
+        criarItem(sec, t, { subsecao: subFinal, data: dataStr, notas, repete_semanal: rep, paiK: pai ? pai._k : null });
+        toast(pai ? 'Subtópico adicionado.' : 'Item adicionado.', 'add_task');
+      }
+      fecharDialogo();
+      desenhar();
+    });
+  });
+}
+
+function dialogoFoco() {
+  const h = hoje();
+  let corpo = `<div class="dlg-intro">Marque o que vai ter a sua atenção nesta semana. Os itens continuam na seção deles e aparecem em <b>Ativos agora</b>.</div><div class="foco-lista">`;
+  for (const s of S.secoes) {
+    if (s.tipo === 'ativos' || s.tipo === 'rotina') continue;
+    const itens = itensDaSecao(s.id).filter((i) => !i.feito && !i.paiK);
+    if (!itens.length) continue;
+    const nSel = itens.filter((i) => S.foco.includes(i._k)).length;
+    corpo += `<details class="exp"${nSel || s.tipo === 'analise' ? ' open' : ''}><summary><span>${esc(s.nome)}</span><span class="exp-n" data-sec="${s.id}">${nSel ? `${nSel} no foco` : ''}</span>${mi('expand_more', 'exp-seta')}</summary><div class="exp-c">`;
+    for (const i of itens) {
+      const d = paraData(i.data);
+      corpo += `<label class="cb-linha"><input type="checkbox" value="${i._k}" data-sec="${s.id}"${S.foco.includes(i._k) ? ' checked' : ''}><span class="cb"></span><span>${esc(i.titulo)}${d ? `<small> · ${dataCurta(d)}</small>` : ''}</span></label>`;
+    }
+    corpo += `</div></details>`;
+  }
+  corpo += `</div><div class="dlg-foot dir"><button type="submit" class="btn primary">${mi('check')}Salvar o foco</button></div>`;
+  abrirDialogo('Foco da semana', 'bolt', corpo, (f) => {
+    f.addEventListener('change', (e) => {
+      const sid = e.target.dataset.sec;
+      if (!sid) return;
+      const n = f.querySelectorAll(`input[data-sec="${sid}"]:checked`).length;
+      f.querySelector(`.exp-n[data-sec="${sid}"]`).textContent = n ? `${n} no foco` : '';
+    });
+    f.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const marcados = [...f.querySelectorAll('input[type=checkbox]:checked')].map((c) => +c.value);
+      // mantém no foco o que já estava e não aparece na lista (ex.: itens concluídos)
+      const naLista = new Set([...f.querySelectorAll('input[type=checkbox]')].map((c) => +c.value));
+      S.foco = S.foco.filter((k) => !naLista.has(k)).concat(marcados);
+      focoSalvar();
+      metaSet(REVISAO, iso(segundaDaSemana(h)));
+      fecharDialogo();
+      toast(`Foco da semana: ${plural(marcados.length, 'item', 'itens')}.`, 'bolt');
+      desenhar();
+    });
+  });
+}
+
+function dialogoSecao(secId) {
+  const s = secId ? secao(secId) : null;
+  const tipos = Object.keys(TIPOS);
+  const corpo = `<label class="campo"><span>Nome</span><input type="text" name="nome" value="${esc(s ? s.nome : '')}" placeholder="Ex.: Objetivo 3: Saúde" autocomplete="off" autofocus></label>
+    <label class="campo"><span>Descrição (opcional)</span><input type="text" name="desc" value="${esc(s ? s.descricao || '' : '')}" placeholder="Uma linha sobre esta seção"></label>
+    <label class="campo"><span>Tipo</span><select name="tipo">${tipos.map((t) => `<option value="${t}"${(s ? s.tipo : 'normal') === t ? ' selected' : ''}>${TIPOS[t].rotulo}</option>`).join('')}</select>
+    <small class="ajuda">Rotina: itens voltam toda segunda. Ideias: lista estacionada, sem pressa.</small></label>
+    <div class="erro" hidden></div>
+    <div class="dlg-foot dir"><button type="submit" class="btn primary">${mi('check')}${s ? 'Salvar' : 'Criar seção'}</button></div>`;
+  abrirDialogo(s ? 'Editar seção' : 'Nova seção', s ? 'tune' : 'create_new_folder', corpo, (f) => {
+    f.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const erro = f.querySelector('.erro');
+      const nome = f.elements.nome.value.trim();
+      const desc = f.elements.desc.value.trim() || null;
+      const tipo = f.elements.tipo.value;
+      const mostrar = (m) => { erro.hidden = false; erro.textContent = m; };
+      if (!nome) return mostrar('Dê um nome à seção.');
+      if (S.secoes.some((x) => x.nome === nome && x !== s)) return mostrar('Já existe uma seção com esse nome.');
+      if (s) {
+        Object.assign(s, { nome, descricao: desc, tipo });
+        gravar(() => sb.from('secoes').update({ nome, descricao: desc, tipo }).eq('id', s.id));
+        limparFoco();
+        fecharDialogo(); toast('Seção atualizada.'); desenhar();
+        return;
+      }
+      // seção nova: espera o banco devolver o id (é raro e rápido)
+      const btn = f.querySelector('[type=submit]');
+      btn.disabled = true; btn.lastChild.textContent = 'Criando…';
+      const ordem = S.secoes.reduce((m, x) => Math.max(m, x.ordem || 0), 0) + 1;
+      let nova = null;
+      await gravar(async () => {
+        const r = await sb.from('secoes').insert({ nome, descricao: desc, tipo, ordem }).select().single();
+        if (r.error) { nova = r.error; return null; }
+        nova = r.data; return null;
+      });
+      if (!nova || nova instanceof Error || nova.message) {
+        btn.disabled = false; btn.lastChild.textContent = 'Criar seção';
+        return mostrar(nova && /duplicate|unique/i.test(nova.message || '') ? 'Já existe uma seção com esse nome.' : 'Não consegui criar a seção. Confira a internet e tente de novo.');
+      }
+      S.secoes.push(Object.assign({}, nova));
+      S.secoes.sort((a, b) => (a.ordem - b.ordem) || (a.id - b.id));
+      fecharDialogo(); toast('Seção criada.');
+      location.hash = '#/' + nova.id;
+      desenhar();
+    });
+  });
+}
+
+function dialogoExcluirSecao(secId) {
+  const s = secao(secId);
+  if (!s) return;
+  const n = S.itens.filter((i) => i.secao_id === secId).length;
+  const corpo = `<div class="dlg-danger">${mi('warning')}<div><b>Excluir “${esc(s.nome)}”?</b><span>Isso apaga a seção${n ? ` e os ${esc(plural(n, 'item', 'itens'))} dela` : ''}. Não dá para desfazer.</span></div></div>
+    <div class="dlg-foot dir"><button type="button" class="btn" data-fechar2>Cancelar</button><button type="submit" class="btn primary perigo">${mi('delete')}Sim, excluir</button></div>`;
+  abrirDialogo('Excluir seção', 'delete', corpo, (f) => {
+    f.querySelector('[data-fechar2]').addEventListener('click', fecharDialogo);
+    f.addEventListener('submit', (e) => {
+      e.preventDefault();
+      S.secoes = S.secoes.filter((x) => x !== s);
+      S.itens = S.itens.filter((i) => i.secao_id !== secId);
+      gravar(() => sb.from('secoes').delete().eq('id', secId));
+      limparFoco();
+      fecharDialogo(); toast('Seção excluída.', 'delete');
+      if (S.pagina === String(secId)) location.hash = '#/secoes';
+      desenhar();
+    });
+  });
+}
+
+function moverSecao(secId, direcao) {
+  const lst = S.secoes.slice();
+  const i = lst.findIndex((s) => s.id === secId), j = i + direcao;
+  if (j < 0 || j >= lst.length) return;
+  [lst[i], lst[j]] = [lst[j], lst[i]];
+  lst.forEach((s, pos) => { if (s.ordem !== pos + 1) { s.ordem = pos + 1; gravar(() => sb.from('secoes').update({ ordem: s.ordem }).eq('id', s.id)); } });
+  S.secoes = lst;
+}
+
+// ------------------------------------------------------------------ cliques e teclas
+function ligarEventos() {
+  const app = document.getElementById('app');
+  app.addEventListener('click', (e) => {
+    const nav = e.target.closest('[data-nav]');
+    if (nav) {
+      // mesmo endereço: o hashchange não dispara, então desenha aqui
+      const alvo = '#/' + (nav.dataset.nav === 'visao' ? '' : nav.dataset.nav);
+      if (location.hash === alvo || (alvo === '#/' && !location.hash)) {
+        e.preventDefault(); S.busca = ''; document.getElementById('busca').value = ''; fecharLateral(); desenhar();
+      }
+      return;
+    }
+    const b = e.target.closest('[data-act], [data-tema]');
+    if (!b) return;
+    if (b.dataset.tema && !b.dataset.act) { trocarTema(b.dataset.tema); return; }
+    const act = b.dataset.act;
+    const row = b.closest('[data-k]');
+    const it = row ? porK.get(+row.dataset.k) : null;
+    if (act === 'editar' && e.target.closest('a, button:not([data-act])')) return;
+    switch (act) {
+      case 'check':
+        marcarFeito(it, !it.feito);
+        if (it.feito) {
+          acabouDeMarcar = it._k;
+          try { if (navigator.vibrate) navigator.vibrate(8); } catch (er) { /* sem vibração */ }
+          toast('Concluído. Boa!', 'check_circle', 4000, { rotulo: 'Desfazer', fn: () => { if (S.itens.includes(it) && it.feito) { marcarFeito(it, false); desenhar(); } } });
+        }
+        desenhar(); break;
+      case 'editar': if (it) dialogoItem({ it }); break;
+      case 'sub': dialogoItem({ pai: it }); break;
+      case 'subir': case 'descer': if (moverItem(it, act === 'subir' ? -1 : 1)) desenhar(); break;
+      case 'novo': fecharLateral(); dialogoItem({ secaoId: b.dataset.sec ? +b.dataset.sec : (/^\d+$/.test(S.pagina) ? +S.pagina : null) }); break;
+      case 'foco': dialogoFoco(); break;
+      case 'semana-fechar': metaSet(REVISAO, iso(segundaDaSemana(hoje()))); desenhar(); break;
+      case 'editar-secao': dialogoSecao(+b.dataset.sec); break;
+      case 'nova-secao': dialogoSecao(null); break;
+      case 'excluir-secao': dialogoExcluirSecao(+b.dataset.sec); break;
+      case 'sec-subir': case 'sec-descer': moverSecao(+b.closest('[data-sec]').dataset.sec, act === 'sec-subir' ? -1 : 1); desenhar(); break;
+      case 'tema': trocarTema(S.tema === 'claro' ? 'escuro' : 'claro'); break;
+      case 'abrir-lateral': abrirLateral(); break;
+      case 'fechar-lateral': fecharLateral(); break;
+      case 'sair': sair(); break;
+      default: break;
+    }
+  });
+
+  app.addEventListener('keydown', (e) => {
+    const inp = e.target.closest('[data-qa]');
+    if (!inp || e.key !== 'Enter' || e.isComposing) return;
+    e.preventDefault();
+    const [t, d] = extrairData(inp.value, hoje());
+    if (!t) return;
+    const sub = inp.dataset.sub || null;
+    criarItem(+inp.dataset.sec, t, { subsecao: sub, data: d ? iso(d) : null });
+    inp.value = '';
+    toast(`Adicionado: ${t}${d ? ' · ' + dataCurta(d) : ''}`, 'add_task');
+    desenhar();
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (!S.pronto || dlg().open || e.ctrlKey || e.metaKey || e.altKey) return;
+    const alvo = e.target;
+    if (alvo && (alvo.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(alvo.tagName))) return;
+    if (e.key === 'n' || e.key === 'N') { e.preventDefault(); dialogoItem({ secaoId: /^\d+$/.test(S.pagina) ? +S.pagina : null }); }
+    else if (e.key === '/') { e.preventDefault(); const b = document.getElementById('busca'); if (window.innerWidth <= 768) abrirLateral(); b.focus(); }
+  });
+  const busca = document.getElementById('busca');
+  busca.addEventListener('input', () => { S.busca = busca.value; desenhar(); });
+  busca.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); fecharLateral(); busca.blur(); } });
+  document.getElementById('ocultar').addEventListener('change', (e) => {
+    S.ocultar = e.target.checked; gravarLocal('painel_ocultar', S.ocultar ? '1' : '0'); desenhar();
+  });
+
+  // voltou para a aba depois de um tempo: busca o que mudou em outro aparelho
+  document.addEventListener('visibilitychange', async () => {
+    if (document.visibilityState !== 'visible' || !S.pronto) return;
+    if (Date.now() - S.carregadoEm < 60000 || pendentes > 0 || dlg().open) return;
+    try { await fila; if (pendentes === 0 && !dlg().open) { await carregar(); desenhar(); } } catch (e) { console.warn(e); }
+  });
+}
+
+function trocarTema(t) {
+  aplicarTema(t);
+  metaSet('tema', S.tema);
+  desenhar();
+}
+
+const ESQUELETO = '<div class="esqueleto" aria-label="Carregando"><div class="sk sk-t"></div><div class="sk sk-h"></div><div class="sk sk-c"></div><div class="sk sk-c"></div></div>';
+
+// ------------------------------------------------------------------ entrar / sair
+function telaEntrada(msg) {
+  document.getElementById('app').innerHTML = `<div class="entrada"><div class="entrada-logo">${mi('check')}</div><h1>Painel</h1><p>Entre com o seu e-mail e senha</p>
+    <form class="entrada-card" id="form-entrar">
+      <label class="campo"><span>E-mail</span><input type="email" name="email" autocomplete="username" required></label>
+      <label class="campo"><span>Senha</span><input type="password" name="senha" autocomplete="current-password" required></label>
+      <div class="erro"${msg ? '' : ' hidden'}>${esc(msg || '')}</div>
+      <button type="submit" class="btn primary largo">Entrar</button>
+    </form></div>`;
+  const f = document.getElementById('form-entrar');
+  f.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = f.querySelector('button');
+    btn.disabled = true; btn.textContent = 'Entrando…';
+    const { data, error } = await sb.auth.signInWithPassword({ email: f.elements.email.value.trim(), password: f.elements.senha.value });
+    if (error || !data || !data.session) {
+      btn.disabled = false; btn.textContent = 'Entrar';
+      const box = f.querySelector('.erro');
+      box.hidden = false;
+      box.textContent = error && /invalid/i.test(error.message || '') ? 'E-mail ou senha errados.' : 'Não consegui entrar. ' + ((error && error.message) || '');
+      return;
+    }
+    iniciarPainel();
+  });
+}
+
+async function sair() {
+  if (pendentes > 0) { toast('Espere terminar de salvar.', 'sync'); return; }
+  await sb.auth.signOut();
+  S.pronto = false;
+  telaEntrada();
+}
+
+async function iniciarPainel() {
+  document.getElementById('app').innerHTML = ESQUELETO;
+  try { await carregar(); } catch (e) {
+    console.error(e);
+    const app = document.getElementById('app');
+    app.innerHTML = `<div class="entrada"><div class="entrada-logo erro-logo">${mi('cloud_off')}</div><h1>Não consegui abrir</h1><p>${esc(/permission|denied|42501|JWT/i.test(e.message || '') ? 'O banco recusou o acesso. Confira se rodou o arquivo supabase_permissoes.sql.' : 'Confira a internet e tente de novo.')}</p><button class="btn primary" onclick="location.reload()">Tentar de novo</button> <button class="btn" id="sair-erro">Sair</button></div>`;
+    document.getElementById('sair-erro').addEventListener('click', sair);
+    return;
+  }
+  const temaLocal = lerLocal('painel_tema', null);
+  aplicarTema(temaLocal || metaGet('tema') || 'claro');
+  S.ocultar = lerLocal('painel_ocultar', '0') === '1';
+  lerRota();
+  document.getElementById('app').innerHTML = moldura();
+  ligarEventos();
+  S.pronto = true;
+  desenhar();
+}
+
+async function iniciar() {
+  const cfg = window.PAINEL_CONFIG || {};
+  const demo = window.PAINEL_DEMO === true || /[?&]demo\b/.test(location.search);
+  if (demo && window.PainelDemo) sb = window.PainelDemo.cliente();
+  else {
+    if (!cfg.SUPABASE_URL || !cfg.SUPABASE_KEY || /COLE_AQUI/.test(cfg.SUPABASE_KEY)) {
+      document.getElementById('app').innerHTML = `<div class="entrada"><div class="entrada-logo erro-logo">${mi('settings')}</div><h1>Falta configurar</h1><p>Abra o arquivo <b>config.js</b> e cole a chave pública do Supabase.</p></div>`;
+      return;
+    }
+    sb = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_KEY, {
+      auth: { persistSession: true, autoRefreshToken: true, storageKey: 'painel-sessao' },
+    });
+  }
+  const { data } = await sb.auth.getSession();
+  if (data && data.session) iniciarPainel();
+  else telaEntrada();
+}
+
+// para os testes
+window.__painel = { S, porK, extrairData, iniciar, get pendentes() { return pendentes; }, get fila() { return fila; } };
+
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar); else iniciar();
+})();

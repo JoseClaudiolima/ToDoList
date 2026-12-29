@@ -1,0 +1,134 @@
+/* Modo demonstração: abra o site com ?demo no fim do endereço.
+   Usa dados de exemplo inventados, só na memória deste navegador.
+   Nada é lido nem gravado no Supabase. */
+'use strict';
+(function () {
+  function dataRel(dias) {
+    const d = new Date(); d.setDate(d.getDate() + dias);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+  const T = '2026-01-01 10:00:00';
+  function base() {
+    const secoes = [
+      { id: 1, nome: 'Ativos agora', descricao: 'o que está na mão esta semana', tipo: 'ativos', ordem: 1 },
+      { id: 2, nome: 'Rotina', descricao: 'toda semana', tipo: 'rotina', ordem: 2 },
+      { id: 3, nome: 'Análises', descricao: 'decidir antes de agir', tipo: 'analise', ordem: 3 },
+      { id: 4, nome: 'Objetivo 1: Terminar o curso', descricao: null, tipo: 'normal', ordem: 4 },
+      { id: 5, nome: 'Objetivo 2: Ganhar mais', descricao: null, tipo: 'normal', ordem: 5 },
+      { id: 6, nome: 'Agenda', descricao: 'provas e consultas', tipo: 'agenda', ordem: 6 },
+      { id: 7, nome: 'Futuro', descricao: 'ideias para depois', tipo: 'ideias', ordem: 7 },
+    ];
+    let id = 0;
+    const it = (secao_id, titulo, o) => Object.assign({ id: ++id, secao_id, subsecao: null, titulo, notas: null, data: null, feito: 0,
+      feito_em: null, repete_semanal: secao_id === 2 ? 1 : 0, parent_id: null, ordem: id, criado_em: T, atualizado_em: T }, o || {});
+    const itens = [
+      it(1, 'Mandar o pedido de início do estágio'),
+      it(1, 'Ir à secretaria tirar as dúvidas', { data: dataRel(3) }),
+      it(2, 'Fazer a coleta das vagas da semana'),
+      it(2, 'Postar 1 vez no LinkedIn', { feito: 1, feito_em: T }),
+      it(2, 'Revisar o painel e escolher os ativos'),
+      it(3, 'Candidatar agora ou esperar a efetivação?', { notas: 'Comparar salário e prazo das duas opções.' }),
+      it(3, 'O curso de NR-10 vale a pena?'),
+      it(4, 'Juntar os documentos do semestre passado', { subsecao: 'Estágio' }),
+      it(4, 'Pegar a assinatura do supervisor', { subsecao: 'Estágio', data: dataRel(9) }),
+      it(4, 'Escrever o relatório final', { subsecao: 'Estágio' }),
+      it(4, 'Listar as atividades possíveis', { subsecao: 'Extensão (326h)', feito: 1, feito_em: T }),
+      it(4, 'Apresentar as atividades', { subsecao: 'Extensão (326h)', data: dataRel(-1) }),
+      it(5, 'Atualizar o currículo'),
+      it(5, 'Ver cursos do SENAI', { notas: 'Escolher um que apareça nas vagas.' }),
+      it(6, 'Prova de circuitos', { data: dataRel(5) }),
+      it(6, 'Consulta no dentista', { data: dataRel(20) }),
+      it(7, 'Montar um serviço de formatação de PC'),
+      it(7, 'Aprender inglês por diversão'),
+    ];
+    itens.push(it(4, 'Revisar o modelo do relatório', { subsecao: 'Estágio', parent_id: 10 }));
+    itens.push(it(4, 'Pedir exemplo a um colega', { subsecao: 'Estágio', parent_id: 10, feito: 1, feito_em: T }));
+    return { secoes, itens, meta: [{ chave: 'nome', valor: 'Joseph' }] };
+  }
+
+  /** Um cliente falso com a mesma cara do supabase-js (só o que o painel usa). */
+  function cliente(dadosIniciais, opcoes) {
+    const op = opcoes || {};
+    const d = dadosIniciais || base();
+    const db = { secoes: d.secoes.map((x) => Object.assign({}, x)), itens: d.itens.map((x) => Object.assign({}, x)), meta: d.meta.map((x) => Object.assign({}, x)) };
+    const seq = { secoes: Math.max(0, ...db.secoes.map((x) => x.id)), itens: Math.max(0, ...db.itens.map((x) => x.id)) };
+    const log = [];
+    let sessao = op.semSessao ? null : { user: { id: 'demo' } };
+    const chave = { secoes: 'id', itens: 'id', meta: 'chave' };
+
+    function consulta(tabela) {
+      const q = { tabela, op: 'select', filtros: [], ordem: [], linha: null, retornar: false, unico: false };
+      const b = {
+        select() { if (q.op !== 'select') q.retornar = true; return b; },
+        order(col) { q.ordem.push(col); return b; },
+        eq(col, v) { q.filtros.push([col, v]); return b; },
+        insert(l) { q.op = 'insert'; q.linha = l; return b; },
+        update(l) { q.op = 'update'; q.linha = l; return b; },
+        upsert(l) { q.op = 'upsert'; q.linha = l; return b; },
+        delete() { q.op = 'delete'; return b; },
+        single() { q.unico = true; return b; },
+        then(ok, erro) { return new Promise((res) => setTimeout(() => res(executar(q)), op.atraso || 0)).then(ok, erro); },
+      };
+      return b;
+    }
+    const casa = (r, f) => f.every(([c, v]) => r[c] === v);
+    function executar(q) {
+      log.push(JSON.parse(JSON.stringify({ tabela: q.tabela, op: q.op, filtros: q.filtros, linha: q.linha })));
+      if (op.falhar && op.falhar(q)) return { data: null, error: { message: 'falha simulada' } };
+      const t = db[q.tabela];
+      if (q.op === 'select') {
+        let r = t.filter((x) => casa(x, q.filtros)).map((x) => Object.assign({}, x));
+        r.sort((a, b) => { for (const c of q.ordem) { if (a[c] < b[c]) return -1; if (a[c] > b[c]) return 1; } return 0; });
+        return { data: r, error: null };
+      }
+      if (q.op === 'insert') {
+        const l = Object.assign({}, q.linha);
+        if (q.tabela === 'secoes' && t.some((x) => x.nome === l.nome)) return { data: null, error: { message: 'duplicate key value violates unique constraint "secoes_nome_key"' } };
+        for (const c of ['titulo', 'secao_id', 'criado_em', 'atualizado_em']) if (q.tabela === 'itens' && (l[c] == null)) return { data: null, error: { message: `null value in column "${c}"` } };
+        if (q.tabela === 'itens' && l.parent_id && !t.some((x) => x.id === l.parent_id)) return { data: null, error: { message: 'fk parent' } };
+        if (q.tabela === 'itens' && !db.secoes.some((x) => x.id === l.secao_id)) return { data: null, error: { message: 'fk secao' } };
+        l.id = ++seq[q.tabela];
+        t.push(l);
+        return { data: q.unico ? Object.assign({}, l) : [Object.assign({}, l)], error: null };
+      }
+      if (q.op === 'update') {
+        for (const x of t) if (casa(x, q.filtros)) Object.assign(x, q.linha);
+        return { data: null, error: null };
+      }
+      if (q.op === 'upsert') {
+        const k = chave[q.tabela];
+        const ex = t.find((x) => x[k] === q.linha[k]);
+        if (ex) Object.assign(ex, q.linha); else t.push(Object.assign({}, q.linha));
+        return { data: null, error: null };
+      }
+      if (q.op === 'delete') {
+        const apagar = new Set(t.filter((x) => casa(x, q.filtros)).map((x) => x.id));
+        // ON DELETE CASCADE
+        db[q.tabela] = t.filter((x) => !apagar.has(x.id));
+        if (q.tabela === 'secoes') db.itens = db.itens.filter((x) => !apagar.has(x.secao_id));
+        let mudou = true;
+        while (mudou) {
+          const ids = new Set(db.itens.map((x) => x.id));
+          const antes = db.itens.length;
+          db.itens = db.itens.filter((x) => !x.parent_id || ids.has(x.parent_id));
+          mudou = db.itens.length !== antes;
+        }
+        return { data: null, error: null };
+      }
+      return { data: null, error: { message: 'op?' } };
+    }
+    return {
+      _db: db, _log: log,
+      from: consulta,
+      auth: {
+        async getSession() { return { data: { session: sessao }, error: null }; },
+        async signInWithPassword({ email, password }) {
+          if (op.senha && password !== op.senha) return { data: { session: null }, error: { message: 'Invalid login credentials' } };
+          sessao = { user: { id: 'demo', email } }; return { data: { session: sessao }, error: null };
+        },
+        async signOut() { sessao = null; return { error: null }; },
+      },
+    };
+  }
+  window.PainelDemo = { cliente, base };
+})();

@@ -857,3 +857,6 @@ button[kind]:active:not(:disabled) { transform: scale(.96); }
   background: #13A37A !important; border-color: #13A37A !important; }
 [class*="st-key-row"] [data-testid="stCheckbox"]:not(:has(input[role="switch"])) label:has(input:checked):hover > span + div {
   background: #0F8F6A !important; border-color: #0F8F6A !important; }
+
+/* Tira o contorno cinza do Streamlit ao apertar Shift ou outra tecla */
+[data-testid="stMain"]:focus-visible::before { content: none !important; box-shadow: none !important; }

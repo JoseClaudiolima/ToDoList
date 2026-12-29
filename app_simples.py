@@ -284,7 +284,7 @@ def cb_feito(item_id: int, chave: str):
     db.marcar_feito(c, item_id, feito)
     c.close()
     if feito:
-        st.toast("Concluído. Boa!", icon=":material/check_circle:")
+        avisar_depois("Concluído. Boa!")
 
 
 def cb_mover(item_id: int, direcao: int):
@@ -316,7 +316,7 @@ def cb_adicionar_rapido(secao_id: int, subsecao: str | None, chave: str):
     db.criar_item(c, secao_id, titulo, subsecao=subsecao, data=d.isoformat() if d else None)
     c.close()
     st.session_state[chave] = ""
-    st.toast(f"Adicionado: {titulo}" + (f" · {data_curta(d)}" if d else ""), icon=":material/add_task:")
+    avisar_depois(f"Adicionado: {titulo}" + (f" · {data_curta(d)}" if d else ""), ":material/add_task:")
 
 
 def ir_para(pagina):
@@ -673,7 +673,7 @@ def linha_item(it, ctx: str, hoje: date, *, filho: bool = False, mover: bool = T
                sub: bool = True, info=None, nome_secao=None, n_filhos=0, n_filhos_feitos=0):
     iid = it["id"]
     k = f"{ctx}_{iid}"
-    chave_row = f"{'rowf' if filho else 'row'}_{k}{'_ok' if it['feito'] else ''}"
+    chave_row = f"{'rowf' if filho else 'row'}_{k}"
     with st.container(key=chave_row, horizontal=True, vertical_alignment="top", gap="small",
                       wrap=False):
         ck = f"chk_{k}"

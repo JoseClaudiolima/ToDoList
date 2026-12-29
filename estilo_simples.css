@@ -874,3 +874,9 @@ button[kind]:active:not(:disabled) { transform: scale(.96); }
 [class*="st-key-row"] [data-testid="stCheckbox"]:not(:has(input[role="switch"])) label:has(input:checked) > span + div,
 [class*="st-key-row"] [data-testid="stCheckbox"]:not(:has(input[role="switch"])) label:has(input:checked):hover > span + div {
   background: transparent !important; border-color: #13A37A !important; --cor-check: #13A37A; }
+
+
+  /* Sem animação de entrada e sem apagar a tela ao recarregar */
+[data-testid="stMainBlockContainer"] > [data-testid="stVerticalBlock"] > div,
+[class*="st-key-row_"], [class*="st-key-rowf_"] { animation: none !important; }
+[data-stale="true"], .stale-element { opacity: 1 !important; transition: none !important; }

@@ -188,25 +188,38 @@ let mudancas = 0; // sobe a cada gravação; a recarga desiste se mudou no meio
 function checar(r) { if (r && r.error) throw r.error; return r; }
 
 /** Põe uma gravação na fila. fn roda quando chegar a vez dela, na ordem. */
-function gravar(fn) {
+function gravar(fn, op) {
+  const visivel = !(op && op.silencioso); // arrumações automáticas (rotina, foco) não mostram "Salvando…"
   pendentes++;
+  if (visivel) pendentesVisiveis++;
   mudancas++;
-  marcarSalvando();
+  agendarSalvando();
   const p = fila.then(async () => {
     try { checar(await fn()); falhou = false; } catch (e) {
       console.error('Falha ao salvar:', e);
       falhou = true;
       avisoErro();
-    } finally { pendentes--; marcarSalvando(); }
+    } finally { pendentes--; if (visivel) pendentesVisiveis--; marcarSalvando(); }
   });
   fila = p;
   return p;
 }
 
+// "Salvando…" só aparece se uma gravação sua demorar mais que um instante (sem piscar a cada clique)
+let pendentesVisiveis = 0;
+let salvandoDesde = 0;
+let timerSalvando = 0;
+function agendarSalvando() {
+  if (pendentesVisiveis > 0 && !salvandoDesde) salvandoDesde = Date.now();
+  clearTimeout(timerSalvando);
+  timerSalvando = setTimeout(marcarSalvando, 700);
+}
 function marcarSalvando() {
+  if (pendentesVisiveis === 0) salvandoDesde = 0;
+  const mostrar = pendentesVisiveis > 0 && salvandoDesde && Date.now() - salvandoDesde >= 650;
   document.querySelectorAll('[data-salvando]').forEach((el) => {
-    el.textContent = falhou ? 'Erro ao salvar' : (pendentes > 0 ? 'Salvando…' : 'Organização pessoal');
-    el.classList.toggle('sv-on', pendentes > 0);
+    el.textContent = falhou ? 'Erro ao salvar' : (mostrar ? 'Salvando…' : 'Organização pessoal');
+    el.classList.toggle('sv-on', !!mostrar);
     el.classList.toggle('sv-err', falhou);
   });
 }
@@ -254,25 +267,25 @@ function criarItemNoBanco(it) {
   });
 }
 
-function salvarMeta(chave, valorFn) {
-  gravar(() => sb.from('meta').upsert({ chave, valor: typeof valorFn === 'function' ? valorFn() : valorFn }));
+function salvarMeta(chave, valorFn, silencioso) {
+  gravar(() => sb.from('meta').upsert({ chave, valor: typeof valorFn === 'function' ? valorFn() : valorFn }), { silencioso: !!silencioso });
 }
 
 // ------------------------------------------------------------------ ações nos dados
 function metaGet(chave) { return S.meta[chave] == null ? null : S.meta[chave]; }
 function metaSet(chave, valor) { S.meta[chave] = valor; salvarMeta(chave, valor); }
 
-function focoSalvar() {
+function focoSalvar(silencioso) {
   const ks = S.foco.slice();
   S.meta[FOCO] = ks.map((k) => (porK.get(k) || {}).id).filter((i) => i > 0).join(',');
-  salvarMeta(FOCO, () => ks.map((k) => (porK.get(k) || {}).id).filter((i) => i > 0).join(','));
+  salvarMeta(FOCO, () => ks.map((k) => (porK.get(k) || {}).id).filter((i) => i > 0).join(','), silencioso);
 }
 
 /** Tira do foco itens apagados ou que já estão numa seção de ativos. */
 function limparFoco() {
   const ativos = new Set(S.secoes.filter((s) => s.tipo === 'ativos').map((s) => s.id));
   const vivos = S.foco.filter((k, i, a) => a.indexOf(k) === i && porK.has(k) && S.itens.includes(porK.get(k)) && !ativos.has(porK.get(k).secao_id));
-  if (vivos.length !== S.foco.length) { S.foco = vivos; focoSalvar(); }
+  if (vivos.length !== S.foco.length) { S.foco = vivos; focoSalvar(true); }
 }
 
 function marcarFeito(it, feito) {
@@ -338,8 +351,9 @@ function resetarRotinaSePreciso() {
   gravar(async () => {
     checar(await sb.from('itens').update(zera).eq('repete_semanal', 1).eq('feito', 1).lt('feito_em', seg));
     return sb.from('itens').update(zera).eq('repete_semanal', 1).eq('feito', 1).is('feito_em', null);
-  });
-  metaSet('ultimo_reset_rotina', seg);
+  }, { silencioso: true });
+  S.meta.ultimo_reset_rotina = seg;
+  salvarMeta('ultimo_reset_rotina', seg, true);
   return true;
 }
 

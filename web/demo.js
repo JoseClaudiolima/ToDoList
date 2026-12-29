@@ -46,10 +46,53 @@
     return { secoes, itens, meta: [{ chave: 'nome', valor: 'Joseph' }] };
   }
 
+  /** Dados da vitrine: tudo inventado, para quem abre o site com ?demo e para os prints do README. */
+  function vitrine() {
+    const secoes = [
+      { id: 1, nome: 'Ativos agora', descricao: 'o que está na mão esta semana', tipo: 'ativos', ordem: 1 },
+      { id: 2, nome: 'Rotina', descricao: 'toda semana', tipo: 'rotina', ordem: 2 },
+      { id: 3, nome: 'Decisões', descricao: 'pensar antes de agir', tipo: 'analise', ordem: 3 },
+      { id: 4, nome: 'Projeto: Lançar o portfólio', descricao: null, tipo: 'normal', ordem: 4 },
+      { id: 5, nome: 'Estudos: Inglês', descricao: null, tipo: 'normal', ordem: 5 },
+      { id: 6, nome: 'Agenda', descricao: 'compromissos com data', tipo: 'agenda', ordem: 6 },
+      { id: 7, nome: 'Ideias', descricao: 'para um dia', tipo: 'ideias', ordem: 7 },
+    ];
+    let id = 0;
+    const it = (secao_id, titulo, o) => Object.assign({ id: ++id, secao_id, subsecao: null, titulo, notas: null, data: null, feito: 0,
+      feito_em: null, repete_semanal: secao_id === 2 ? 1 : 0, parent_id: null, ordem: id, criado_em: T, atualizado_em: T }, o || {});
+    const agoraTxt = (() => { const x = new Date(); return `${dataRel(0)} ${String(x.getHours()).padStart(2, '0')}:00:00`; })();
+    const itens = [
+      it(1, 'Enviar a proposta para o cliente', { data: dataRel(1) }),
+      it(1, 'Revisar o orçamento do mês'),
+      it(1, 'Marcar a revisão do carro', { data: dataRel(3) }),
+      it(2, 'Ir à academia 3 vezes'),
+      it(2, 'Planejar o cardápio da semana', { feito: 1, feito_em: agoraTxt }),
+      it(2, 'Ler 30 páginas do livro'),
+      it(2, 'Revisar o painel e escolher os ativos'),
+      it(3, 'Trocar de celular agora ou esperar a promoção?', { notas: 'Comparar preço à vista e parcelado.' }),
+      it(3, 'Curso online ou estudar sozinho?'),
+      it(4, 'Escolher o modelo do site', { subsecao: 'Site', feito: 1, feito_em: T }),
+      it(4, 'Escrever a página Sobre', { subsecao: 'Site' }),
+      it(4, 'Publicar no domínio próprio', { subsecao: 'Site', data: dataRel(6) }),
+      it(4, 'Post de lançamento', { subsecao: 'Divulgação', data: dataRel(8) }),
+      it(4, 'Pedir opinião a três amigos', { subsecao: 'Divulgação' }),
+      it(5, 'Terminar o módulo 4', { data: dataRel(-1) }),
+      it(5, 'Ver um episódio sem legenda'),
+      it(5, 'Marcar uma conversa com um nativo'),
+      it(6, 'Consulta no dentista', { data: dataRel(5) }),
+      it(6, 'Aniversário da Marina', { data: dataRel(12) }),
+      it(7, 'Viagem para a serra no feriado'),
+      it(7, 'Aprender a fazer pão'),
+    ];
+    itens.push(it(4, 'Rascunho do texto', { subsecao: 'Site', parent_id: 11, feito: 1, feito_em: T }));
+    itens.push(it(4, 'Escolher a foto', { subsecao: 'Site', parent_id: 11 }));
+    return { secoes, itens, meta: [{ chave: 'nome', valor: 'Alex' }] };
+  }
+
   /** Um cliente falso com a mesma cara do supabase-js (só o que o painel usa). */
   function cliente(dadosIniciais, opcoes) {
     const op = opcoes || {};
-    const d = dadosIniciais || base();
+    const d = dadosIniciais || vitrine();
     const db = { secoes: d.secoes.map((x) => Object.assign({}, x)), itens: d.itens.map((x) => Object.assign({}, x)), meta: d.meta.map((x) => Object.assign({}, x)) };
     const seq = { secoes: Math.max(0, ...db.secoes.map((x) => x.id)), itens: Math.max(0, ...db.itens.map((x) => x.id)) };
     const log = [];
@@ -137,10 +180,10 @@
     const em = (dias, h, m) => { const x = new Date(); x.setDate(x.getDate() + dias); x.setHours(h, m, 0, 0); return x.toISOString(); };
     return [
       { titulo: 'Reunião da equipe', inicio: em(0, 9, 0), fim: em(0, 10, 0), diaInteiro: false, agenda: 'Trabalho', cor: '#039BE5' },
-      { titulo: 'Aula de circuitos', inicio: em(1, 19, 0), fim: em(1, 22, 30), diaInteiro: false, agenda: 'Estudos', cor: '#8E24AA' },
+      { titulo: 'Aula de violão', inicio: em(1, 19, 0), fim: em(1, 20, 30), diaInteiro: false, agenda: 'Estudos', cor: '#8E24AA' },
       { titulo: 'Feriado', inicio: dataRel(3), fim: dataRel(4), diaInteiro: true, agenda: 'Feriados no Brasil', cor: '#0B8043' },
-      { titulo: 'Revisar o painel', inicio: em(6, 14, 30), fim: em(6, 14, 45), diaInteiro: false, agenda: 'Pessoal', cor: '#F4511E' },
+      { titulo: 'Almoço com a família', inicio: em(5, 12, 30), fim: em(5, 14, 0), diaInteiro: false, agenda: 'Pessoal', cor: '#F4511E' },
     ];
   }
-  window.PainelDemo = { cliente, base, eventosGoogle };
+  window.PainelDemo = { cliente, base, vitrine, eventosGoogle };
 })();

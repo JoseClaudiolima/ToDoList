@@ -484,7 +484,7 @@ function paginaInicio(info, h, ocultar) {
     for (const it of visFoco) html += linhaHTML(it, h, { mover: false, sub: false, info: info[it.secao_id], nomeSecao: nomeSec(it) });
   } else html += vazio('Nada ativo agora', 'bolt', 'Escolha o que vai ter a sua atenção nesta semana.');
   const estreito = window.matchMedia && window.matchMedia('(max-width: 480px)').matches;
-  if (secAtivos) html += addRapido('ativos', secAtivos.id, null, estreito ? 'Adicionar ativo' : 'Adicionar ativo · ex.: ligar na UNIP sexta');
+  if (secAtivos) html += addRapido('ativos', secAtivos.id, null, estreito ? 'Adicionar ativo' : 'Adicionar ativo · ex.: ligar no dentista sexta');
   html += `<button class="link-btn" data-act="foco">${mi('checklist')}Escolher das outras seções</button></section>`;
 
   // Rotina
@@ -993,7 +993,7 @@ function dialogoItem(o) {
   const campoSecao = `<label class="campo"><span>Seção</span><select name="secao"${travado ? ' disabled' : ''}>${opcoesSecao(secId)}</select></label>`;
   const campoGrupo = `<label class="campo"><span>Grupo</span><select name="grupo"${travado ? ' disabled' : ''}>${opcoesGrupo(secId, sub)}</select></label>`;
   const detalhes = `${novoSimples ? '' : `<div class="duas">${campoSecao}${campoGrupo}</div>`}${novoSimples ? campoGrupo : ''}
-    <label class="campo novo-grupo" hidden><span>Nome do novo grupo</span><input type="text" name="novogrupo" placeholder="Ex.: Estágio UNIP"></label>
+    <label class="campo novo-grupo" hidden><span>Nome do novo grupo</span><input type="text" name="novogrupo" placeholder="Ex.: Viagem de férias"></label>
     <div class="duas">
       <div class="campo"><label class="toggle"><input type="checkbox" name="temdata"${dataAtual ? ' checked' : ''}><span class="tg"></span>Tem data</label>
         <div class="datas-rap"><button type="button" class="mini" data-d="0">Hoje</button><button type="button" class="mini" data-d="1">Amanhã</button><button type="button" class="mini" data-d="seg">Segunda</button>${it ? '<button type="button" class="mini" data-d="nenhuma">Sem data</button>' : ''}</div>

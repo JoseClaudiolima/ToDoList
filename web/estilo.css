@@ -479,3 +479,48 @@ html[data-tema="escuro"] input[type=date]::-webkit-calendar-picker-indicator { f
 .sk-h { width: 260px; height: 30px; }
 .sk-c { height: 150px; border-radius: var(--r-card); }
 @keyframes sk { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+
+/* ---------- fase 2: detalhes que ajudam ---------- */
+/* situação do dia (atrasados / para hoje) */
+.sit { display: inline-flex; align-items: center; gap: 8px; margin-top: 12px; padding: 7px 12px 7px 10px; border-radius: 999px;
+  border: 1px solid var(--border); background: var(--surface); box-shadow: var(--shadow-xs); font-size: 13px; font-weight: 600; color: var(--text-2); }
+.sit:hover { border-color: var(--border-strong); }
+.sit > .mi { font-size: 17px; color: var(--muted); }
+.sit i { font-style: normal; color: var(--muted); font-weight: 400; }
+.sit-a { color: var(--danger-text); }
+.sit-h { color: var(--warn-text); }
+.sit .sit-seta { font-size: 16px; color: var(--muted); }
+
+/* concluídos recolhidos no fim de cada grupo */
+.feitos { margin: 2px 0 0; }
+.feitos > summary { list-style: none; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; padding: 6px 10px; margin: 2px 0;
+  border-radius: 9px; font-size: 13px; font-weight: 550; color: var(--muted); user-select: none; }
+.feitos > summary::-webkit-details-marker { display: none; }
+.feitos > summary:hover { background: var(--hover); color: var(--text-2); }
+.feitos-seta { font-size: 18px; transform: rotate(-90deg); transition: transform .15s; }
+.feitos[open] .feitos-seta { transform: none; }
+.feitos-c { display: flex; flex-direction: column; gap: 2px; }
+
+/* cabeçalho da seção em faixa com a cor dela */
+.sh-faixa { padding: 18px 20px; border-radius: 20px; border: 1px solid color-mix(in srgb, var(--c) 18%, var(--border));
+  background: linear-gradient(135deg, color-mix(in srgb, var(--c) 11%, var(--surface)), var(--surface) 65%); box-shadow: var(--shadow-sm); }
+.sh-faixa .ring::after { background: var(--surface); }
+.sh-faixa.sh-ideia { background: var(--surface); border-style: dashed; }
+
+/* atalhos de data no formulário */
+.datas-rap { display: flex; flex-wrap: wrap; gap: 6px; }
+.mini { min-height: 30px; padding: 0 11px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface-2);
+  font-size: 12.5px; font-weight: 550; color: var(--text-2); }
+.mini:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); color: var(--text); }
+.mini.on { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 45%, transparent); color: var(--accent-text); }
+
+/* entrada */
+.entrada { position: relative; }
+.entrada-logo { background: linear-gradient(135deg, var(--accent-hi), var(--accent) 55%, #9B5CF6); box-shadow: 0 10px 28px -10px var(--accent); }
+
+@media (max-width: 768px) {
+  .sh-faixa { padding: 14px; border-radius: 16px; }
+  .sit { margin-top: 10px; }
+  .mini { min-height: 36px; padding: 0 14px; font-size: 13.5px; }
+  .feitos > summary { padding: 9px 10px; }
+}

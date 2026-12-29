@@ -102,7 +102,7 @@ function extrairData(texto, h) {
 const S = {
   secoes: [], itens: [], meta: {}, foco: [],
   pagina: 'visao', busca: '', ocultar: false, tema: 'claro',
-  pronto: false, carregadoEm: 0,
+  pronto: false, carregadoEm: 0, abertos: new Set(),
 };
 let sb = null;
 let destaque = 0;       // item recém-criado: pisca uma vez na lista
@@ -393,18 +393,23 @@ function arvore(itens) {
 function listaHTML(itens, h, ocultar, o) {
   const op = o || {};
   const [topo, filhos] = arvore(itens);
-  let html = '', n = 0;
+  let html = '', feitos = '', n = 0, nf = 0;
   for (const it of topo) {
     if (ocultar && it.feito) continue;
     const inf = op.info ? op.info[it.secao_id] : null;
-    html += linhaHTML(it, h, { mover: op.mover, info: inf, nomeSecao: op.nomes ? op.nomes[it.secao_id] : null });
-    n++;
+    let bloco = linhaHTML(it, h, { mover: op.mover, info: inf, nomeSecao: op.nomes ? op.nomes[it.secao_id] : null });
     for (const f of filhos.get(it._k) || []) {
       if (ocultar && f.feito) continue;
-      html += linhaHTML(f, h, { filho: true, mover: op.mover, info: inf });
+      bloco += linhaHTML(f, h, { filho: true, mover: op.mover, info: inf });
     }
+    // nas seções, os concluídos ficam numa lista que abre e fecha, no fim do grupo
+    if (op.recolher && it.feito && it._k !== acabouDeMarcar) { feitos += bloco; nf++; } else { html += bloco; n++; }
   }
-  return [html, n];
+  if (nf) {
+    const aberto = S.abertos.has(op.recolher);
+    html += `<details class="feitos" data-grupo="${esc(op.recolher)}"${aberto ? ' open' : ''}><summary>${mi('expand_more', 'feitos-seta')}${plural(nf, 'concluído', 'concluídos')}</summary><div class="feitos-c">${feitos}</div></details>`;
+  }
+  return [html, n, nf];
 }
 
 function cabecalhoCard(titulo, icone, cor, direita, sub) {
@@ -438,7 +443,15 @@ function paginaInicio(info, h, ocultar) {
   const revisou = metaGet(REVISAO) === iso(seg);
   const nomeSec = (it) => rotuloCurto((secao(it.secao_id) || {}).nome);
 
-  let html = `<div class="simples"><div class="home-h"><div class="home-d">${DIAS[diaSemana(h)][0].toUpperCase() + DIAS[diaSemana(h)].slice(1)}, ${h.getDate()} de ${MESES[h.getMonth()]}</div><h1>${saudacao()}, ${esc(nome)}</h1></div>`;
+  const hIso0 = iso(h);
+  const pend = S.itens.filter((i) => !i.feito && paraData(i.data));
+  const nAtrasados = pend.filter((i) => i.data.slice(0, 10) < hIso0).length;
+  const nHoje = pend.filter((i) => i.data.slice(0, 10) === hIso0).length;
+  const sit = [];
+  if (nAtrasados) sit.push(`<span class="sit-a">${plural(nAtrasados, 'atrasado', 'atrasados')}</span>`);
+  if (nHoje) sit.push(`<span class="sit-h">${nHoje} para hoje</span>`);
+  let html = `<div class="simples"><div class="home-h"><div class="home-d">${DIAS[diaSemana(h)][0].toUpperCase() + DIAS[diaSemana(h)].slice(1)}, ${h.getDate()} de ${MESES[h.getMonth()]}</div><h1>${saudacao()}, ${esc(nome)}</h1>`
+    + (sit.length ? `<button class="sit" data-act="ir-prazos">${mi('schedule')}${sit.join('<i>·</i>')}${mi('arrow_downward', 'sit-seta')}</button>` : '') + `</div>`;
 
   if (!revisou) {
     html += `<div class="semana"><div class="sem"><span class="sem-ic">${mi('bolt')}</span><div><b>Semana nova</b><span>A rotina recomeçou. Escolha o que fica no foco.</span></div></div>`
@@ -478,7 +491,7 @@ function paginaInicio(info, h, ocultar) {
   for (const i of atrasados.concat(proximos)) if (!repetido(i, unicos)) unicos.push(i);
   const nAtr = unicos.filter((i) => paraData(i.data) < h).length;
   const dir = nAtr ? `<span class="count c-danger">${nAtr} atrasado${nAtr > 1 ? 's' : ''}</span>` : (unicos.length ? `<span class="count">${unicos.length}</span>` : '');
-  html += `<section class="card">` + cabecalhoCard('Próximos 7 dias', 'event_upcoming', '#0EA5E9', dir, `Até ${DIAS_CURTOS[diaSemana(fim7)]}, ${pad(fim7.getDate())}/${pad(fim7.getMonth() + 1)}`);
+  html += `<section class="card" id="prazos">` + cabecalhoCard('Próximos 7 dias', 'event_upcoming', '#0EA5E9', dir, `Até ${DIAS_CURTOS[diaSemana(fim7)]}, ${pad(fim7.getDate())}/${pad(fim7.getMonth() + 1)}`);
   if (unicos.length) for (const it of unicos) html += linhaHTML(it, h, { mover: false, sub: false, info: info[it.secao_id], nomeSecao: nomeSec(it) });
   else html += `<div class="home-livre">Nenhum outro prazo nesta semana.</div>`;
   html += `</section></div>`;
@@ -499,7 +512,7 @@ function paginaSecao(sec, info, h, ocultar) {
   }
   chips.push(`<span class="pill p-neutral">${plural(itens.length, 'item', 'itens')}</span>`);
   let desc = sec.descricao || (ideia ? 'estacionado' : '');
-  let html = `<div class="pagina"><div class="sh${ideia ? ' sh-ideia' : ''}" style="--c:${inf.cor}"><div class="sh-l"><div class="sh-ic">${mi(inf.icone)}</div><div><h1>${esc(sec.nome)}</h1>`
+  let html = `<div class="pagina"><div class="sh sh-faixa${ideia ? ' sh-ideia' : ''}" style="--c:${inf.cor}"><div class="sh-l"><div class="sh-ic">${mi(inf.icone)}</div><div><h1>${esc(sec.nome)}</h1>`
     + (desc ? `<p>${esc(desc[0].toUpperCase() + desc.slice(1))}</p>` : '')
     + `<div class="chips">${chips.join('')}</div></div></div><div class="sh-r">${ideia ? '' : anel(pct, 72, 7, inf.cor, `${Math.round(pct * 100)}%`, `${f} de ${t}`)}</div></div>`;
   html += `<div class="acoes"><button class="btn primary" data-act="novo" data-sec="${sec.id}">${mi('add')}Novo item</button><button class="btn" data-act="editar-secao" data-sec="${sec.id}">${mi('tune')}Editar seção</button></div>`;
@@ -519,10 +532,10 @@ function paginaSecao(sec, info, h, ocultar) {
       html += `<div class="gh"><div class="gh-t">${esc(nomeG || 'Geral')}</div>${ideia ? '' : `<span class="count">${fg}/${topoG.length}</span>`}</div>`
         + (ideia || !topoG.length ? '' : barra(fg / topoG.length, inf.cor));
     }
-    const [lh, n] = listaHTML(lst, h, ocultar, { info });
-    html += lh;
-    if (lst.length && n === 0) html += vazio('Tudo concluído aqui', 'task_alt', `${plural(topoG.length, 'item concluído está oculto', 'itens concluídos estão ocultos')}.`);
+    const [lh, n, nf] = listaHTML(lst, h, ocultar, { info, recolher: `${sec.id}|${nomeG || ''}` });
+    if (lst.length && n === 0) html += vazio('Tudo concluído aqui', 'task_alt', nf ? '' : `${plural(topoG.length, 'item concluído está oculto', 'itens concluídos estão ocultos')}.`);
     else if (!lst.length) html += vazio('Nada por aqui ainda', inf.icone, 'Escreva abaixo e tecle Enter para adicionar o primeiro item.');
+    html += lh;
     html += addRapido(`s${sec.id}g${gi}`, sec.id, nomeG, ideia ? 'Anotar uma ideia e teclar Enter' : 'Adicionar item e teclar Enter');
     html += `</section>`;
     gi++;
@@ -648,6 +661,9 @@ function desenhar() {
   document.getElementById('ocultar').checked = S.ocultar;
   document.querySelectorAll('.seg [data-tema]').forEach((b) => b.setAttribute('aria-checked', b.dataset.tema === S.tema ? 'true' : 'false'));
   document.getElementById('btn-tema').innerHTML = mi(S.tema === 'claro' ? 'dark_mode' : 'light_mode');
+  const tit = S.busca.trim() ? 'Busca' : S.pagina === 'visao' ? 'Painel' : S.pagina === 'secoes' ? 'Seções' : rotuloCurto((secao(+S.pagina) || {}).nome || 'Painel');
+  document.querySelector('.topo-t').textContent = tit;
+  document.title = tit === 'Painel' ? 'Painel' : `${tit} · Painel`;
   marcarSalvando();
 }
 
@@ -672,6 +688,8 @@ function aplicarTema(t) {
   S.tema = t === 'escuro' ? 'escuro' : 'claro';
   document.documentElement.dataset.tema = S.tema;
   gravarLocal('painel_tema', S.tema);
+  const meta = document.getElementById('cor-tema');
+  if (meta) meta.setAttribute('content', S.tema === 'escuro' ? '#0C0D11' : '#F5F6F8');
 }
 
 // ------------------------------------------------------------------ avisos (toast)
@@ -762,6 +780,7 @@ function dialogoItem(o) {
     <label class="campo novo-grupo" hidden><span>Nome do novo grupo</span><input type="text" name="novogrupo" placeholder="Ex.: Estágio UNIP"></label>
     <div class="duas">
       <div class="campo"><label class="toggle"><input type="checkbox" name="temdata"${dataAtual ? ' checked' : ''}><span class="tg"></span>Tem data</label>
+        <div class="datas-rap"><button type="button" class="mini" data-d="0">Hoje</button><button type="button" class="mini" data-d="1">Amanhã</button><button type="button" class="mini" data-d="seg">Segunda</button></div>
         <input type="date" name="data" value="${iso(dataAtual || h)}"${dataAtual ? '' : ' hidden'}></div>
       <div class="campo"><label class="toggle" title="Volta a ficar pendente toda segunda-feira."><input type="checkbox" name="rep"${repPadrao ? ' checked' : ''}><span class="tg"></span>Repete toda semana</label></div>
     </div>
@@ -785,7 +804,22 @@ function dialogoItem(o) {
       if (!it && !repMexido) f.elements.rep.checked = (secao(secId) || {}).tipo === 'rotina';
     });
     selGrp.addEventListener('change', () => { ng.hidden = selGrp.value !== NOVO_GRUPO; if (!ng.hidden) f.elements.novogrupo.focus(); });
-    f.elements.temdata.addEventListener('change', () => { f.elements.data.hidden = !f.elements.temdata.checked; });
+    const marcarDataRap = () => {
+      f.querySelectorAll('.datas-rap .mini').forEach((b) => {
+        const d = b.dataset.d === 'seg' ? proximaSegunda(h) : somaDias(h, +b.dataset.d);
+        b.classList.toggle('on', f.elements.temdata.checked && f.elements.data.value === iso(d));
+      });
+    };
+    f.elements.temdata.addEventListener('change', () => { f.elements.data.hidden = !f.elements.temdata.checked; marcarDataRap(); });
+    f.elements.data.addEventListener('input', marcarDataRap);
+    f.querySelector('.datas-rap').addEventListener('click', (e) => {
+      const b = e.target.closest('.mini');
+      if (!b) return;
+      const d = b.dataset.d === 'seg' ? proximaSegunda(h) : somaDias(h, +b.dataset.d);
+      f.elements.temdata.checked = true; f.elements.data.hidden = false; f.elements.data.value = iso(d);
+      marcarDataRap();
+    });
+    marcarDataRap();
 
     f.addEventListener('click', (e) => {
       const b = e.target.closest('[data-r]');
@@ -999,12 +1033,15 @@ function ligarEventos() {
           try { if (navigator.vibrate) navigator.vibrate(8); } catch (er) { /* sem vibração */ }
           toast('Concluído. Boa!', 'check_circle', 4000, { rotulo: 'Desfazer', fn: () => { if (S.itens.includes(it) && it.feito) { marcarFeito(it, false); desenhar(); } } });
         }
+        // na seção, o item concluído desce para a lista de concluídos depois da animação
+        if (it.feito && /^\d+$/.test(S.pagina) && !S.busca.trim()) setTimeout(() => { if (!dlg().open) desenhar(); }, 520);
         desenhar(); break;
       case 'editar': if (it) dialogoItem({ it }); break;
       case 'sub': dialogoItem({ pai: it }); break;
       case 'subir': case 'descer': if (moverItem(it, act === 'subir' ? -1 : 1)) desenhar(); break;
       case 'novo': fecharLateral(); dialogoItem({ secaoId: b.dataset.sec ? +b.dataset.sec : (/^\d+$/.test(S.pagina) ? +S.pagina : null) }); break;
       case 'foco': dialogoFoco(); break;
+      case 'ir-prazos': { const c = document.getElementById('prazos'); if (c) c.scrollIntoView({ behavior: animar() ? 'smooth' : 'auto', block: 'start' }); break; }
       case 'semana-fechar': metaSet(REVISAO, iso(segundaDaSemana(hoje()))); desenhar(); break;
       case 'editar-secao': dialogoSecao(+b.dataset.sec); break;
       case 'nova-secao': dialogoSecao(null); break;
@@ -1017,6 +1054,12 @@ function ligarEventos() {
       default: break;
     }
   });
+
+  app.addEventListener('toggle', (e) => {
+    const d = e.target;
+    if (!d.classList || !d.classList.contains('feitos')) return;
+    if (d.open) S.abertos.add(d.dataset.grupo); else S.abertos.delete(d.dataset.grupo);
+  }, true);
 
   app.addEventListener('keydown', (e) => {
     const inp = e.target.closest('[data-qa]');

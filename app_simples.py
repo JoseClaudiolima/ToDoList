@@ -293,6 +293,24 @@ def cb_mover(item_id: int, direcao: int):
     c.close()
 
 
+def url_online() -> str | None:
+    """No PC (banco local), o endereço do Supabase para o botão "Puxar do online"."""
+    if db.usando_postgres():
+        return None
+    try:
+        return os.environ.get("DATABASE_URL_ONLINE") or st.secrets.get("DATABASE_URL_ONLINE")
+    except Exception:
+        return None
+
+
+def cb_puxar_online(url: str):
+    c = con()
+    _, ni = db.puxar_do_postgres(url, c)
+    c.close()
+    avisar_depois(f"Copiado do online: {ni} itens.", ":material/cloud_download:")
+
+
+
 def cb_mover_secao(secao_id: int, direcao: int):
     c = con()
     ids = [s["id"] for s in db.listar_secoes(c)]
@@ -1051,6 +1069,12 @@ def barra_lateral(conn, secoes, info, pagina: str):
                 format_func=lambda t: ":material/light_mode: Claro" if t == "claro"
                 else ":material/dark_mode: Escuro",
                 label_visibility="collapsed", on_change=cb_tema, width="stretch")
+            url = url_online()
+            if url:
+                st.button("Sincronizar", key="sb_puxar", type="tertiary",
+                          icon=":material/cloud_download:", on_click=cb_puxar_online, args=(url,),
+                          help="Copia os dados do site para este PC, do jeito que estão.")
+            
 
     # contadores e cores da navegação (CSS por botão)
     regras = []

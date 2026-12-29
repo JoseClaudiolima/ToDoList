@@ -480,3 +480,26 @@ def progresso(conn, secao_id) -> tuple[int, int]:
         "SELECT SUM(feito) AS f, COUNT(*) AS t FROM itens WHERE secao_id=? AND parent_id IS NULL",
         (secao_id,)).fetchone()
     return int(r["f"] or 0), int(r["t"] or 0)
+
+def puxar_do_postgres(url: str, destino) -> tuple[int, int]:
+    """Copia o banco online (Supabase) por cima do banco local, do jeito que está."""
+    src = ConexaoPG(url)
+    secoes = [dict(r) for r in src.execute("SELECT * FROM secoes ORDER BY id").fetchall()]
+    itens = [dict(r) for r in src.execute("SELECT * FROM itens ORDER BY id").fetchall()]
+    meta = [dict(r) for r in src.execute("SELECT * FROM meta").fetchall()]
+    destino.execute("PRAGMA foreign_keys = OFF")
+    for tabela in ("itens", "secoes", "meta"):
+        destino.execute(f"DELETE FROM {tabela}")
+    for s in secoes:
+        destino.execute("INSERT INTO secoes(id, nome, descricao, tipo, ordem) VALUES(?,?,?,?,?)",
+                        (s["id"], s["nome"], s["descricao"], s["tipo"], s["ordem"]))
+    cols = ["id", "secao_id", "subsecao", "titulo", "notas", "data", "feito", "feito_em",
+            "repete_semanal", "parent_id", "ordem", "criado_em", "atualizado_em"]
+    for it in itens:
+        destino.execute(f"INSERT INTO itens({','.join(cols)}) VALUES({','.join('?' * len(cols))})",
+                        tuple(str(it[c]) if hasattr(it[c], "isoformat") else it[c] for c in cols))
+    for m in meta:
+        destino.execute("INSERT INTO meta(chave, valor) VALUES(?,?)", (m["chave"], m["valor"]))
+    destino.commit()
+    destino.execute("PRAGMA foreign_keys = ON")
+    return len(secoes), len(itens)

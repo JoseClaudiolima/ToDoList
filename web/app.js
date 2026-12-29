@@ -316,7 +316,7 @@ function moverItem(it, direcao) {
   const irmaos = S.itens.filter((i) => i.secao_id === it.secao_id && (i.subsecao || '') === (it.subsecao || '') && (i.paiK || 0) === (it.paiK || 0)).sort(porOrdem);
   // troca só com os vizinhos que aparecem junto (concluídos ficam recolhidos no fim do grupo)
   // pula só quem está escondido: concluídos do topo recolhidos no fim do grupo, ou todos com "Ocultar concluídos"
-  const escondido = (x) => x !== it && x.feito && !recemMarcados.has(x._k) && (S.ocultar || (!x.paiK && S.pagina !== 'visao'));
+  const escondido = (x) => x !== it && x.feito && !recemMarcados.has(x._k) && (S.ocultar || (!x.paiK && /^\d+$/.test(S.pagina) && !S.busca.trim()));
   const vis = irmaos.filter((x) => !escondido(x));
   const i = vis.indexOf(it), j = i + direcao;
   if (j < 0 || j >= vis.length) return false;

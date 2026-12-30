@@ -6,9 +6,10 @@
 (function () {
 
 // ------------------------------------------------------------------ textos e datas
-const DIAS = ['segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado', 'domingo'];
-const DIAS_CURTOS = ['seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom'];
-const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+const DIAS = ['Segunda-feira', 'Terça-feira', 'Quarta-feira', 'Quinta-feira', 'Sexta-feira', 'Sábado', 'Domingo'];
+const DIAS_CURTOS = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'];
+const MESES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
+const MESES_CURTOS = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
 
 const TIPOS = {
   ativos: { rotulo: 'Ativos agora', icone: 'bolt', cor: '#F59E0B' },
@@ -44,6 +45,34 @@ function agora() {
   const d = new Date();
   return `${iso(d)} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 }
+/** Data "só com o mês", guardada como 'AAAA-MM' na mesma coluna data. */
+function paraMes(s) {
+  const m = /^(\d{4})-(\d{2})$/.exec(String(s || ''));
+  if (!m || +m[2] < 1 || +m[2] > 12) return null;
+  return new Date(+m[1], +m[2] - 1, 1);
+}
+const isoMes = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
+const mesCurto = (d) => `${MESES_CURTOS[d.getMonth()]}/${d.getFullYear()}`;
+const difMeses = (a, b) => (a.getFullYear() - b.getFullYear()) * 12 + a.getMonth() - b.getMonth();
+function relativoMes(d, h) {
+  const n = difMeses(d, h);
+  if (n === 0) return 'este mês';
+  if (n === 1) return 'mês que vem';
+  if (n === -1) return 'atrasado 1 mês';
+  if (n < 0) return `atrasado ${-n} meses`;
+  return `em ${n} meses`;
+}
+function classeMes(d, h, feito) {
+  if (feito) return 'p-neutral';
+  const n = difMeses(d, h);
+  return n < 0 ? 'p-danger' : n === 0 ? 'p-warn' : n === 1 ? 'p-accent' : 'p-neutral';
+}
+/** Mês do item (tenha ele um dia ou só o mês), ou null. */
+function mesDoItem(it) {
+  const d = paraData(it.data);
+  if (d) return new Date(d.getFullYear(), d.getMonth(), 1);
+  return paraMes(it.data);
+}
 const dataCurta = (d) => `${pad(d.getDate())}/${pad(d.getMonth() + 1)} · ${DIAS_CURTOS[diaSemana(d)]}`;
 const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
 function relativo(d, h) {
@@ -73,7 +102,13 @@ function saudacao() {
 const rotuloCurto = (nome) => String(nome || '').replace(/\s*\([^)]*\)\s*$/, '').trim().replace(/^Objetivo\s+/i, 'Obj. ');
 
 const DIAS_FALADOS = { segunda: 0, terca: 1, quarta: 2, quinta: 3, sexta: 4, sabado: 5, domingo: 6 };
-/** Tira uma data do fim do texto: "hoje", "amanhã", "sexta", "15/01" ou "15/01/2027". */
+const MESES_FALADOS = { janeiro: 0, jan: 0, fevereiro: 1, fev: 1, marco: 2, mar: 2, abril: 3, abr: 3, maio: 4, mai: 4, junho: 5, jun: 5,
+  julho: 6, jul: 6, agosto: 7, ago: 7, setembro: 8, set: 8, outubro: 9, out: 9, novembro: 10, nov: 10, dezembro: 11, dez: 11 };
+// "mar", "dez", "set", "out" e "Marco" (sem ç) também são palavras comuns: sozinhas no fim não viram mês, só com o ano ("mar/2027")
+const MES_SO_COM_ANO = new Set(['mar', 'dez', 'set', 'out', 'marco']);
+function mesSemAno(mes, h) { return new Date(mes < h.getMonth() ? h.getFullYear() + 1 : h.getFullYear(), mes, 1); }
+/** Tira uma data do fim do texto: "hoje", "amanhã", "sexta", "15/01", "15/01/2027";
+ *  ou só o mês: "janeiro", "fev", "03/2027", "jan/2027". Devolve [texto, dia, mês 'AAAA-MM']. */
 function extrairData(texto, h) {
   const t = String(texto || '').trim();
   let m = /\s+(\d{1,2})\/(\d{2})(?:\/(\d{2}|\d{4}))?$/.exec(t);
@@ -81,9 +116,9 @@ function extrairData(texto, h) {
     const dia = +m[1], mes = +m[2], ano = m[3];
     const a = ano ? (ano.length === 2 ? 2000 + +ano : +ano) : h.getFullYear();
     let d = new Date(a, mes - 1, dia);
-    if (d.getMonth() !== mes - 1 || d.getDate() !== dia) return [t, null];
+    if (d.getMonth() !== mes - 1 || d.getDate() !== dia) return [t, null, null];
     if (!ano && d < h) d = new Date(a + 1, mes - 1, dia);
-    return [t.slice(0, m.index).replace(/^[\s,-]+|[\s,-]+$/g, ''), d];
+    return [t.slice(0, m.index).replace(/^[\s,-]+|[\s,-]+$/g, ''), d, null];
   }
   const base = semAcento(t);
   m = /\s+(hoje|amanha|segunda|terca|quarta|quinta|sexta|sabado|domingo)(?:-feira)?$/.exec(base);
@@ -93,9 +128,33 @@ function extrairData(texto, h) {
     if (w === 'hoje') d = h;
     else if (w === 'amanha') d = somaDias(h, 1);
     else d = somaDias(h, ((DIAS_FALADOS[w] - diaSemana(h) + 7) % 7) || 7);
-    return [t.slice(0, m.index).replace(/^[\s,-]+|[\s,-]+$/g, ''), d];
+    return [t.slice(0, m.index).replace(/^[\s,-]+|[\s,-]+$/g, ''), d, null];
   }
-  return [t, null];
+  const limpa = (i) => t.slice(0, i).replace(/\s+(em|para|ate|até)$/i, '').replace(/^[\s,-]+|[\s,-]+$/g, '');
+  m = /\s+(\d{1,2})\/(\d{4})$/.exec(t);
+  if (m && +m[1] >= 1 && +m[1] <= 12) return [limpa(m.index), null, isoMes(new Date(+m[2], +m[1] - 1, 1))];
+  const NOMES = 'janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro|jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez';
+  // "15 de janeiro", "dia 10 de março de 2027": dia completo
+  m = new RegExp(`\\s+(?:dia\\s+)?(\\d{1,2})\\s+de\\s+(${NOMES})(?:\\s+de\\s+(\\d{4}))?$`).exec(base);
+  if (m) {
+    const dia = +m[1], mes = MESES_FALADOS[m[2]];
+    let d = new Date(m[3] ? +m[3] : h.getFullYear(), mes, dia);
+    if (d.getMonth() !== mes || d.getDate() !== dia) return [t, null, null];
+    if (!m[3] && d < h) d = new Date(h.getFullYear() + 1, mes, dia);
+    return [limpa(m.index), d, null];
+  }
+  // só o mês: "janeiro", "fev", "jan/27", "janeiro de 2027", "março 2027"
+  m = new RegExp(`\\s+(${NOMES})(?:\\s*\\/\\s*(\\d{2}|\\d{4})|\\s+(?:de\\s+)?(\\d{4}))?$`).exec(base);
+  if (m) {
+    const ano = m[2] || m[3];
+    const comCedilha = m[1] === 'marco' && /ç/i.test(t.slice(m.index));
+    if (ano || comCedilha || !MES_SO_COM_ANO.has(m[1])) {
+      const mes = MESES_FALADOS[m[1]];
+      const d = ano ? new Date(ano.length === 2 ? 2000 + +ano : +ano, mes, 1) : mesSemAno(mes, h);
+      return [limpa(m.index), null, isoMes(d)];
+    }
+  }
+  return [t, null, null];
 }
 
 // ------------------------------------------------------------------ estado
@@ -406,12 +465,16 @@ function htmlItem(it, h, o) {
   const partes = [];
   const d = paraData(it.data);
   if (d && !op.semData) partes.push(`<span class="pill ${classeData(d, h, feito)}">${mi('calendar_today')}${dataCurta(d)}<i>${relativo(d, h)}</i></span>`);
+  const pm = d ? null : paraMes(it.data);
+  if (pm && !op.semData) partes.push(`<span class="pill ${classeMes(pm, h, feito)}">${mi('calendar_month')}${mesCurto(pm)}<i>${relativoMes(pm, h)}</i></span>`);
   if (it.repete_semanal && op.mostrarSemanal !== false) partes.push(`<span class="pill p-teal">${mi('autorenew')}semanal</span>`);
   if (!it.paiK) {
     const fs = filhosDe(it);
     if (fs.length) { const fe = fs.filter((x) => x.feito).length; partes.push(`<span class="pill${fe === fs.length ? ' p-ok' : ''}">${mi('subdirectory_arrow_right')}${fe} de ${plural(fs.length, 'subtópico', 'subtópicos')}</span>`); }
   }
   if (op.nomeSecao && op.info) partes.push(`<span class="pill p-sec" style="--c:${op.info.cor}"><b class="dot"></b>${esc(op.nomeSecao)}</span>`);
+  const pai = op.mostrarPai && it.paiK ? porK.get(it.paiK) : null;
+  if (pai) partes.push(`<span class="pill p-neutral">${mi('subdirectory_arrow_right')}${esc(pai.titulo.slice(0, 40))}${pai.titulo.length > 40 ? '…' : ''}</span>`);
   if (it.notas) {
     const nota = String(it.notas).trim().replace(/\n/g, ' ');
     partes.push(`<span class="note">${mi('notes')}<span>${esc(nota.slice(0, 90))}${nota.length > 90 ? '…' : ''}</span></span>`);
@@ -426,7 +489,7 @@ function linhaHTML(it, h, o) {
   const extra = (it._k === destaque ? ' novo' : '') + (it._k === acabouDeMarcar ? ' marcou' : '');
   return `<div class="row${op.filho ? ' filho' : ''}${extra}" data-k="${it._k}">`
     + `<button class="ck${it.feito ? ' on' : ''}" data-act="check" role="checkbox" aria-checked="${it.feito ? 'true' : 'false'}" aria-label="${it.feito ? 'Reabrir' : 'Concluir'}: ${esc(it.titulo)}">${ICONE_CHECK}</button>`
-    + htmlItem(it, h, { info: op.info, nomeSecao: op.nomeSecao, semData: op.semData, mostrarSemanal: !(op.info && op.info.tipo === 'rotina') })
+    + htmlItem(it, h, { info: op.info, nomeSecao: op.nomeSecao, semData: op.semData, mostrarPai: op.mostrarPai, mostrarSemanal: !(op.info && op.info.tipo === 'rotina') })
     + `<div class="acts">`
     + (mover ? `<button class="ib so-pc" data-act="subir" title="Subir">${mi('keyboard_arrow_up')}</button><button class="ib so-pc" data-act="descer" title="Descer">${mi('keyboard_arrow_down')}</button>` : '')
     + (sub ? `<button class="ib so-pc" data-act="sub" title="Adicionar subtópico">${mi('subdirectory_arrow_right')}</button>` : '')
@@ -486,12 +549,16 @@ function repetido(it, mostrados) {
 
 function paginaInicio(info, h, ocultar) {
   const nome = metaGet('nome') || NOME_PADRAO;
-  const ativos = itensPorTipo('ativos', false);
+  // concluídos de Ativos agora ficam riscados só no dia em que foram marcados; depois, só em Concluídos
+  const hIso = iso(h);
+  const aindaHoje = (i) => !i.feito || recemMarcados.has(i._k) || String(i.feito_em || '').slice(0, 10) >= hIso;
+  const ativosTodos = itensPorTipo('ativos', false);
+  const ativos = ativosTodos.filter(aindaHoje);
   const rotina = itensPorTipo('rotina', false);
   const fim7 = somaDias(h, 7);
   const seg = segundaDaSemana(h);
   const secAtivos = S.secoes.find((s) => s.tipo === 'ativos');
-  const foco = S.foco.map((k) => porK.get(k)).filter((i) => i && !ativos.includes(i));
+  const foco = S.foco.map((k) => porK.get(k)).filter((i) => i && !ativosTodos.includes(i) && aindaHoje(i));
   const revisou = metaGet(REVISAO) === iso(seg);
   const nomeSec = (it) => rotuloCurto((secao(it.secao_id) || {}).nome);
 
@@ -514,16 +581,16 @@ function paginaInicio(info, h, ocultar) {
     for (const it of visFoco) html += linhaHTML(it, h, { mover: false, sub: false, info: info[it.secao_id], nomeSecao: nomeSec(it) });
   } else html += vazio('Nada ativo agora', 'bolt', 'Escolha o que vai ter a sua atenção nesta semana.');
   const estreito = window.matchMedia && window.matchMedia('(max-width: 480px)').matches;
-  if (secAtivos) html += addRapido('ativos', secAtivos.id, null, estreito ? 'Adicionar ativo' : 'Adicionar ativo · ex.: ligar no dentista sexta');
+  if (secAtivos) html += addRapido('ativos', secAtivos.id, null, estreito ? 'Adicionar ativo' : 'Adicionar ativo · ex.: ligar no dentista Sexta');
   html += `<button class="link-btn" data-act="foco">${mi('checklist')}Escolher das outras seções</button></section>`;
 
   // Rotina
   const feitos = rotina.filter((r) => r.feito).length, total = rotina.length;
   html += `<section class="card">` + cabecalhoCard('Rotina da semana', 'autorenew', TIPOS.rotina.cor,
-    `<span class="count${total && feitos === total ? ' c-ok' : ''}">${feitos} de ${total}</span>`, 'Recomeça sozinha toda segunda');
+    `<span class="count${total && feitos === total ? ' c-ok' : ''}">${feitos} de ${total}</span>`, 'Recomeça sozinha toda Segunda');
   const visR = rotina.filter((r) => !(ocultar && r.feito));
   if (visR.length) for (const it of visR) html += linhaHTML(it, h, { mover: false, sub: false, info: info[it.secao_id] });
-  else if (rotina.length) html += vazio('Rotina da semana completa', 'celebration', `Ela recomeça na segunda, ${dataCurta(somaDias(seg, 7))}.`);
+  else if (rotina.length) html += vazio('Rotina da semana completa', 'celebration', `Ela recomeça na Segunda, ${dataCurta(somaDias(seg, 7))}.`);
   else html += vazio('Sem rotina ainda', 'autorenew', 'Adicione na seção Rotina o que se repete toda semana.');
   html += `</section>`;
 
@@ -543,7 +610,10 @@ function cartaoAgendaInicio(info, h, mostrados, nomeSec) {
     if (i.data.slice(0, 10) > fIso || mostrados.includes(i)) continue;
     unicos.push(i);
   }
-  const atrasados = unicos.filter((i) => i.data.slice(0, 10) < hIso);
+  const mesH = isoMes(h);
+  const soMes = S.itens.filter((i) => !i.feito && paraMes(i.data) && !mostrados.includes(i) && i.data <= mesH).sort(porData);
+  const atrasados = unicos.filter((i) => i.data.slice(0, 10) < hIso).concat(soMes.filter((i) => i.data < mesH)).sort(porData);
+  const doMes = soMes.filter((i) => i.data === mesH);
   const doDia = (k) => unicos.filter((i) => i.data.slice(0, 10) === k);
 
   const nAtr = atrasados.length;
@@ -564,11 +634,15 @@ function cartaoAgendaInicio(info, h, mostrados, nomeSec) {
     corpo += `<div class="g-dia"><b>${rot[0].toUpperCase() + rot.slice(1)}</b><span>${pad(d.getDate())}/${pad(d.getMonth() + 1)}</span></div>`;
     for (const it of its) corpo += linhaHTML(it, h, { mover: false, sub: false, semData: true, info: info[it.secao_id], nomeSecao: opSec(it) });
   }
+  if (doMes.length) {
+    corpo += `<div class="g-dia"><b>Este mês</b><span>${MESES[h.getMonth()]}, sem dia marcado</span></div>`;
+    for (const it of doMes) corpo += linhaHTML(it, h, { mover: false, sub: false, semData: true, info: info[it.secao_id], nomeSecao: opSec(it) });
+  }
   if (!corpo) corpo = `<div class="home-livre">Nada marcado nos próximos 7 dias.</div>`;
   const secAg = S.secoes.find((x) => x.tipo === 'agenda');
   const estreito = window.matchMedia && window.matchMedia('(max-width: 768px)').matches;
   let pe = '';
-  if (secAg) pe += addRapido('agenda-inicio', secAg.id, null, estreito ? 'Adicionar · ex.: dentista sexta' : 'Adicionar à agenda · ex.: dentista sexta (sem dia, fica para hoje)', true);
+  if (secAg) pe += addRapido('agenda-inicio', secAg.id, null, estreito ? 'Adicionar · ex.: dentista Sexta' : 'Adicionar à agenda · ex.: dentista Sexta (sem dia, fica para hoje)', true);
   if (secAg && temGoogle()) { setTimeout(prepararGoogle, 0); pe += botaoSync('link-btn'); }
   return `<section class="card card-agenda">` + cabecalhoCard('Agenda', TIPOS.agenda.icone, TIPOS.agenda.cor, dir, sub) + corpo + pe + `</section>`;
 }
@@ -594,7 +668,7 @@ function paginaSecao(sec, info, h, ocultar) {
     + (sec.tipo === 'agenda' && temGoogle() ? botaoSync('btn') : '')
     + `<button class="btn" data-act="editar-secao" data-sec="${sec.id}">${mi('tune')}Editar seção</button></div>`;
   if (ideia) html += `<div class="banner">${mi('lightbulb')}<div><b>Ideias estacionadas.</b> Sem prazo e sem pressa. Quando uma virar prioridade, abra o item (${mi('more_horiz', 'inl')}) e mova para outra seção.</div></div>`;
-  if (sec.tipo === 'rotina') html += `<div class="banner b-teal">${mi('autorenew')}<div><b>Rotina semanal.</b> Os itens voltam a ficar pendentes sozinhos toda segunda-feira.</div></div>`;
+  if (sec.tipo === 'rotina') html += `<div class="banner b-teal">${mi('autorenew')}<div><b>Rotina semanal.</b> Os itens voltam a ficar pendentes sozinhos toda Segunda-feira.</div></div>`;
 
   const grupos = new Map();
   for (const i of itens) { const g = i.subsecao || null; if (!grupos.has(g)) grupos.set(g, []); grupos.get(g).push(i); }
@@ -670,7 +744,7 @@ function paginaConcluidos(info, h) {
   };
   const blocos = [
     ['dia', 'Hoje', `${DIAS[diaSemana(h)]}, ${pad(h.getDate())}/${pad(h.getMonth() + 1)}`],
-    ['semana', 'Esta semana', `de segunda, ${pad(seg.getDate())}/${pad(seg.getMonth() + 1)}, até ontem`],
+    ['semana', 'Esta semana', `de Segunda, ${pad(seg.getDate())}/${pad(seg.getMonth() + 1)}, até ontem`],
     ['mes', 'Este mês', `${MESES[h.getMonth()]}, antes desta semana`],
     ['ano', 'Este ano', `${h.getFullYear()}, antes de ${MESES[h.getMonth()]}`],
     ['antes', 'Anos anteriores', `antes de ${h.getFullYear()}`],
@@ -682,6 +756,70 @@ function paginaConcluidos(info, h) {
     html += `<details class="card cbloco" data-bloco="${k}"${aberto ? ' open' : ''}><summary class="cb-h"><span class="mi cb-seta" aria-hidden="true">expand_more</span>`
       + `<div class="cb-t"><b>${titulo}</b><span>${esc(sub)}</span></div><span class="count${lst.length ? ' c-ok' : ''}">${lst.length}</span></summary>`
       + `<div class="cb-c">${lst.length ? lst.map(linha).join('') : `<div class="home-livre cb-vazio">Nada concluído ${k === 'dia' ? 'hoje ainda' : 'aqui'}.</div>`}</div></details>`;
+  }
+  return html + `</div>`;
+}
+
+/** Itens com data (dia ou só o mês) de todas as seções, separados por mês. */
+function itensPorMes(h) {
+  const mesH = isoMes(h);
+  const atrasados = [], meses = new Map();
+  for (const it of S.itens) {
+    if (it.feito && !recemMarcados.has(it._k)) continue;
+    const m = mesDoItem(it);
+    if (!m) continue;
+    const k = isoMes(m);
+    const d = paraData(it.data);
+    if (d ? d < h : k < mesH) { if (!it.feito) atrasados.push(it); continue; }
+    if (k < mesH) continue;
+    if (!meses.has(k)) meses.set(k, []);
+    meses.get(k).push(it);
+  }
+  const porData = (a, b) => (a.data < b.data ? -1 : a.data > b.data ? 1 : idOrdem(a) - idOrdem(b));
+  atrasados.sort(porData);
+  for (const l of meses.values()) l.sort((a, b) => (paraData(a.data) ? 0 : 1) - (paraData(b.data) ? 0 : 1) || porData(a, b));
+  return { atrasados, meses, chaves: [...meses.keys()].sort() };
+}
+function secoesFuturo() {
+  const porNome = S.secoes.filter((s) => semAcento(s.nome).includes('futuro'));
+  return porNome.length ? porNome : S.secoes.filter((s) => s.tipo === 'ideias');
+}
+const S_MESES = new Map(); // blocos abertos ou fechados na tela Por mês
+function paginaPorMes(info, h) {
+  const { atrasados, meses, chaves } = itensPorMes(h);
+  const mesH = isoMes(h), mesQV = isoMes(new Date(h.getFullYear(), h.getMonth() + 1, 1));
+  const cor = '#6366F1';
+  const nEste = (meses.get(mesH) || []).length;
+  const nomeSec = (it) => rotuloCurto((secao(it.secao_id) || {}).nome);
+  const linha = (it, semData) => linhaHTML(it, h, { mover: false, sub: false, semData, info: info[it.secao_id], nomeSecao: nomeSec(it), mostrarPai: true });
+  let html = `<div class="pagina"><div class="sh sh-faixa" style="--c:${cor}"><div class="sh-l"><div class="sh-ic">${mi('calendar_month')}</div><div><h1>Por mês</h1><p>Tudo com dia ou mês marcado, de todas as seções. No fim, o que está sem data.</p>`
+    + `<div class="chips"><span class="pill p-neutral">${nEste} este mês</span>${atrasados.length ? `<span class="pill p-danger">${plural(atrasados.length, 'atrasado', 'atrasados')}</span>` : ''}</div></div></div></div>`;
+  const bloco = (k, titulo, sub, lst, corpo, abertoPadrao, perigo) => {
+    const aberto = S_MESES.has(k) ? S_MESES.get(k) : abertoPadrao;
+    return `<details class="card cbloco mbloco" data-mes="${k}"${aberto ? ' open' : ''}><summary class="cb-h"><span class="mi cb-seta" aria-hidden="true">expand_more</span>`
+      + `<div class="cb-t"><b>${esc(titulo)}</b><span>${esc(sub)}</span></div><span class="count${perigo && lst.length ? ' c-danger' : ''}">${lst.length}</span></summary>`
+      + `<div class="cb-c">${corpo}</div></details>`;
+  };
+  if (!chaves.length && !atrasados.length) html += `<div class="banner">${mi('lightbulb')}<div><b>Para um item aparecer aqui,</b> dê a ele um dia ou só o mês: no ${mi('more_horiz', 'inl')} do item, ou escrevendo o mês no fim do texto, como “Renovar documento Janeiro”.</div></div>`;
+  if (atrasados.length) html += bloco('atrasados', 'Atrasados', 'Passou o dia ou o mês e ainda não foi concluído', atrasados, atrasados.map((it) => linha(it, false)).join(''), true, true);
+  const todas = chaves.includes(mesH) ? chaves : [mesH].concat(chaves);
+  for (const k of todas) {
+    const lst = meses.get(k) || [];
+    const m = paraMes(k);
+    const n = difMeses(m, h);
+    const sub = `${m.getFullYear()} · ${n === 0 ? 'este mês' : n === 1 ? 'mês que vem' : `em ${n} meses`}`;
+    let corpo = '';
+    const comDia = lst.filter((i) => paraData(i.data)), semDia = lst.filter((i) => !paraData(i.data));
+    corpo += comDia.map((it) => linha(it, false)).join('');
+    if (semDia.length) corpo += (comDia.length ? `<div class="g-dia"><b>Sem dia marcado</b></div>` : '') + semDia.map((it) => linha(it, true)).join('');
+    if (!lst.length) corpo = `<div class="home-livre cb-vazio">Nada marcado para ${MESES[m.getMonth()]}.</div>`;
+    html += bloco(k, MESES[m.getMonth()], sub, lst, corpo, k === mesH || k === mesQV);
+  }
+  for (const s of secoesFuturo()) {
+    const lst = ordenarItens(S.itens.filter((i) => i.secao_id === s.id && !mesDoItem(i) && (!i.feito || recemMarcados.has(i._k))));
+    const corpo = lst.length ? lst.map((it) => linhaHTML(it, h, { mover: false, sub: false, info: info[s.id], mostrarPai: true })).join('')
+      : `<div class="home-livre cb-vazio">Nada sem data em ${esc(s.nome)}.</div>`;
+    html += bloco('futuro-' + s.id, s.nome, 'Sem data', lst, corpo, false);
   }
   return html + `</div>`;
 }
@@ -853,7 +991,9 @@ async function sincronizarGoogle() {
     if (vistos.has(id)) continue;
     const it = porK.get(k);
     if (!it || !S.itens.includes(it)) { delete mapa[id]; continue; }
-    const dia = (it.data || '').slice(0, 10);
+    const dd = paraData(it.data);
+    if (!dd) { delete mapa[id]; continue; } // passou a ser "só o mês" ou ficou sem data: não é mais da sincronização
+    const dia = iso(dd);
     if (dia < hIso) { delete mapa[id]; continue; } // já passou: fica como está
     // sumiu do Google (apagado ou mudou para depois dos 7 dias): sai daqui, a não ser que já esteja concluído
     if (!res.falhas && !it.feito && dia <= fIso) { excluirItem(it); delete mapa[id]; tirados++; }
@@ -929,8 +1069,9 @@ function desenharNav(info) {
     p += navBtn(String(s.id), info[s.id].icone, rotuloCurto(s.nome));
   }
   const nSem = concluidosPorBloco(hoje()).semanaTotal;
-  n += `<div class="nav-sep"></div>` + navBtn('concluidos', 'task_alt', 'Concluídos', null, nSem || null) + navBtn('secoes', 'tune', 'Gerenciar seções');
-  p += navBtn('concluidos', 'task_alt', 'Concluídos') + navBtn('secoes', 'tune', 'Gerenciar');
+  const nMes = (itensPorMes(hoje()).meses.get(isoMes(hoje())) || []).filter((i) => !i.feito).length;
+  n += `<div class="nav-sep"></div>` + navBtn('meses', 'calendar_month', 'Por mês', null, nMes || null) + navBtn('concluidos', 'task_alt', 'Concluídos', null, nSem || null) + navBtn('secoes', 'tune', 'Gerenciar seções');
+  p += navBtn('meses', 'calendar_month', 'Por mês') + navBtn('concluidos', 'task_alt', 'Concluídos') + navBtn('secoes', 'tune', 'Gerenciar');
   const nav = document.getElementById('nav'), pil = document.getElementById('pilulas');
   nav.innerHTML = n;
   pil.innerHTML = p;
@@ -948,7 +1089,7 @@ function desenhar() {
   const info = infoSecoes();
   const h = hoje();
   const ids = new Set(S.secoes.map((s) => String(s.id)));
-  if (!ids.has(S.pagina) && S.pagina !== 'visao' && S.pagina !== 'secoes' && S.pagina !== 'concluidos') S.pagina = 'visao';
+  if (!ids.has(S.pagina) && !['visao', 'secoes', 'concluidos', 'meses'].includes(S.pagina)) S.pagina = 'visao';
   desenharNav(info);
   // guarda o campo em uso (adicionar rápido) para continuar digitando depois de desenhar
   const ativo = document.activeElement;
@@ -962,6 +1103,7 @@ function desenhar() {
   else if (S.pagina === 'visao') html = paginaInicio(info, h, S.ocultar);
   else if (S.pagina === 'secoes') html = paginaGerenciar(info);
   else if (S.pagina === 'concluidos') html = paginaConcluidos(info, h);
+  else if (S.pagina === 'meses') html = paginaPorMes(info, h);
   else html = paginaSecao(secao(+S.pagina), info, h, S.ocultar);
   main.innerHTML = html;
   main.querySelectorAll('[data-qa]').forEach((e) => {
@@ -973,7 +1115,7 @@ function desenhar() {
   document.getElementById('ocultar').checked = S.ocultar;
   document.querySelectorAll('.seg [data-tema]').forEach((b) => b.setAttribute('aria-checked', b.dataset.tema === S.tema ? 'true' : 'false'));
   document.getElementById('btn-tema').innerHTML = mi(S.tema === 'claro' ? 'dark_mode' : 'light_mode');
-  const tit = S.busca.trim() ? 'Busca' : S.pagina === 'visao' ? 'Painel' : S.pagina === 'secoes' ? 'Seções' : S.pagina === 'concluidos' ? 'Concluídos' : rotuloCurto((secao(+S.pagina) || {}).nome || 'Painel');
+  const tit = S.busca.trim() ? 'Busca' : S.pagina === 'visao' ? 'Painel' : S.pagina === 'secoes' ? 'Seções' : S.pagina === 'concluidos' ? 'Concluídos' : S.pagina === 'meses' ? 'Por mês' : rotuloCurto((secao(+S.pagina) || {}).nome || 'Painel');
   document.querySelector('.topo-t').textContent = tit;
   document.title = tit === 'Painel' ? 'Painel' : `${tit} · Painel`;
   marcarSalvando();
@@ -1114,6 +1256,11 @@ function dialogoItem(o) {
   })() : '';
   const ctx = (!it && pai) ? `<div class="dlg-ctx">${mi('subdirectory_arrow_right')}Subtópico de <b>${esc(pai.titulo)}</b></div>` : '';
   const dataAtual = it ? paraData(it.data) : null;
+  const mesAtual = it && !dataAtual ? paraMes(it.data) : null;
+  const mesBase = mesAtual || (dataAtual ? new Date(dataAtual.getFullYear(), dataAtual.getMonth(), 1) : new Date(h.getFullYear(), h.getMonth(), 1));
+  const anos = []; for (let a = Math.min(h.getFullYear(), mesBase.getFullYear()); a <= Math.max(h.getFullYear() + 3, mesBase.getFullYear()); a++) anos.push(a);
+  const campoMes = `<div class="mes-ano"${mesAtual ? '' : ' hidden'}><select name="mes" aria-label="Mês">${MESES.map((nm, i) => `<option value="${i + 1}"${i === mesBase.getMonth() ? ' selected' : ''}>${nm}</option>`).join('')}</select>`
+    + `<select name="ano" aria-label="Ano">${anos.map((a) => `<option${a === mesBase.getFullYear() ? ' selected' : ''}>${a}</option>`).join('')}</select></div>`;
   const repPadrao = it ? !!it.repete_semanal : ((secao(secId) || {}).tipo === 'rotina');
   const travado = !!pai;
   const campoSecao = `<label class="campo"><span>Seção</span><select name="secao"${travado ? ' disabled' : ''}>${opcoesSecao(secId)}</select></label>`;
@@ -1132,10 +1279,11 @@ function dialogoItem(o) {
   const detalhes = `${novoSimples ? '' : `<div class="duas">${campoSecao}${campoGrupo}</div>`}${novoSimples ? campoGrupo : ''}${campoDentro}
     <label class="campo novo-grupo" hidden><span>Nome do novo grupo</span><input type="text" name="novogrupo" placeholder="Ex.: Viagem de férias"></label>
     <div class="duas">
-      <div class="campo"><label class="toggle"><input type="checkbox" name="temdata"${dataAtual ? ' checked' : ''}><span class="tg"></span>Tem data</label>
-        <div class="datas-rap"><button type="button" class="mini" data-d="0">Hoje</button><button type="button" class="mini" data-d="1">Amanhã</button><button type="button" class="mini" data-d="seg">Segunda</button>${it ? '<button type="button" class="mini" data-d="nenhuma">Sem data</button>' : ''}</div>
-        <input type="date" name="data" value="${iso(dataAtual || h)}"${dataAtual ? '' : ' hidden'}></div>
-      <div class="campo"><label class="toggle" title="Volta a ficar pendente toda segunda-feira."><input type="checkbox" name="rep"${repPadrao ? ' checked' : ''}><span class="tg"></span>Repete toda semana</label></div>
+      <div class="campo"><label class="toggle"><input type="checkbox" name="temdata"${dataAtual || mesAtual ? ' checked' : ''}><span class="tg"></span>Tem data</label>
+        <div class="seg seg-data" role="radiogroup" aria-label="Tipo de data"${dataAtual || mesAtual ? '' : ' hidden'}><button type="button" role="radio" data-td="dia" aria-checked="${mesAtual ? 'false' : 'true'}">Dia</button><button type="button" role="radio" data-td="mes" aria-checked="${mesAtual ? 'true' : 'false'}">Só o mês</button></div>
+        <div class="datas-rap"${mesAtual ? ' hidden' : ''}><button type="button" class="mini" data-d="0">Hoje</button><button type="button" class="mini" data-d="1">Amanhã</button><button type="button" class="mini" data-d="seg">Segunda</button>${it ? '<button type="button" class="mini" data-d="nenhuma">Sem data</button>' : ''}</div>
+        <input type="date" name="data" value="${iso(dataAtual || h)}"${dataAtual ? '' : ' hidden'}>${campoMes}</div>
+      <div class="campo"><label class="toggle" title="Volta a ficar pendente toda Segunda-feira."><input type="checkbox" name="rep"${repPadrao ? ' checked' : ''}><span class="tg"></span>Repete toda semana</label></div>
     </div>
     <label class="campo"><span>Notas</span><textarea name="notas" rows="3" placeholder="Detalhes, links, próximos passos…">${esc(it ? it.notas || '' : '')}</textarea></label>`;
   const corpo = `${rapidas}${ctx}
@@ -1143,7 +1291,7 @@ function dialogoItem(o) {
     ${novoSimples ? campoSecao + `<details class="det"><summary>${mi('tune')}Data, grupo e notas</summary><div class="det-c">${detalhes}</div></details>` : detalhes}
     <div class="erro" hidden></div>
     <div class="confirma" hidden></div>
-    <div class="dlg-foot">${it ? `<button type="button" class="btn perigo-t" data-r="excluir">${mi('delete')}Excluir</button>` : '<div class="dlg-hint">Dica: escreva a data no fim, como <kbd>sexta</kbd> ou <kbd>15/01</kbd>.</div>'}
+    <div class="dlg-foot">${it ? `<button type="button" class="btn perigo-t" data-r="excluir">${mi('delete')}Excluir</button>` : '<div class="dlg-hint">Dica: escreva a data no fim, como <kbd>Sexta</kbd>, <kbd>15/01</kbd> ou <kbd>Janeiro</kbd>.</div>'}
       <button type="submit" class="btn primary">${mi('check')}${it ? 'Salvar' : 'Adicionar'}</button></div>`;
   const titulo = it ? 'Editar item' : pai ? 'Novo subtópico' : 'Novo item';
   abrirDialogo(titulo, it ? 'edit_note' : pai ? 'subdirectory_arrow_right' : 'add_task', corpo, (f) => {
@@ -1161,17 +1309,44 @@ function dialogoItem(o) {
       f.querySelectorAll('.datas-rap .mini').forEach((b) => {
         if (b.dataset.d === 'nenhuma') { b.hidden = !f.elements.temdata.checked; return; }
         const d = b.dataset.d === 'seg' ? proximaSegunda(h) : somaDias(h, +b.dataset.d);
-        b.classList.toggle('on', f.elements.temdata.checked && f.elements.data.value === iso(d));
+        b.classList.toggle('on', f.elements.temdata.checked && modoData === 'dia' && f.elements.data.value === iso(d));
       });
     };
-    f.elements.temdata.addEventListener('change', () => { f.elements.data.hidden = !f.elements.temdata.checked; marcarDataRap(); });
+    let modoData = mesAtual ? 'mes' : 'dia';
+    const segData = f.querySelector('.seg-data'), boxMes = f.querySelector('.mes-ano'), rapD = f.querySelector('.datas-rap');
+    const mostrarData = () => {
+      const tem = f.elements.temdata.checked;
+      segData.hidden = !tem;
+      f.elements.data.hidden = !tem || modoData !== 'dia';
+      boxMes.hidden = !tem || modoData !== 'mes';
+      if (rapD) rapD.hidden = modoData !== 'dia';
+      segData.querySelectorAll('[data-td]').forEach((b) => b.setAttribute('aria-checked', b.dataset.td === modoData ? 'true' : 'false'));
+    };
+    segData.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-td]');
+      if (!b) return;
+      if (b.dataset.td === 'mes' && modoData !== 'mes') {
+        const d = paraData(f.elements.data.value);
+        if (d) {
+          const a = String(d.getFullYear());
+          if (![...f.elements.ano.options].some((o) => o.value === a)) f.elements.ano.add(new Option(a, a));
+          f.elements.mes.value = String(d.getMonth() + 1); f.elements.ano.value = a;
+        }
+      } else if (b.dataset.td === 'dia' && modoData !== 'dia') {
+        // vindo do mês: o dia começa no mês escolhido (hoje, se for este mês; senão, dia 1)
+        const m1 = new Date(+f.elements.ano.value, +f.elements.mes.value - 1, 1);
+        f.elements.data.value = isoMes(m1) === isoMes(h) ? iso(h) : iso(m1);
+      }
+      modoData = b.dataset.td; mostrarData(); marcarDataRap();
+    });
+    f.elements.temdata.addEventListener('change', () => { mostrarData(); marcarDataRap(); });
     f.elements.data.addEventListener('input', marcarDataRap);
     if (f.querySelector('.datas-rap')) f.querySelector('.datas-rap').addEventListener('click', (e) => {
       const b = e.target.closest('.mini');
       if (!b) return;
-      if (b.dataset.d === 'nenhuma') { f.elements.temdata.checked = false; f.elements.data.hidden = true; marcarDataRap(); return; }
+      if (b.dataset.d === 'nenhuma') { f.elements.temdata.checked = false; mostrarData(); marcarDataRap(); return; }
       const d = b.dataset.d === 'seg' ? proximaSegunda(h) : somaDias(h, +b.dataset.d);
-      f.elements.temdata.checked = true; f.elements.data.hidden = false; f.elements.data.value = iso(d);
+      f.elements.temdata.checked = true; modoData = 'dia'; f.elements.data.value = iso(d); mostrarData();
       marcarDataRap();
     });
     marcarDataRap();
@@ -1222,8 +1397,9 @@ function dialogoItem(o) {
       else if (selGrp.value === NOVO_GRUPO) subFinal = f.elements.novogrupo.value.trim() || null;
       else if (selGrp.value === SEM_GRUPO) subFinal = null;
       else subFinal = selGrp.value;
-      let dataStr = f.elements.temdata.checked && f.elements.data.value ? f.elements.data.value : null;
-      if (!it && !dataStr) { const [tt, d] = extrairData(t, h); if (d && tt) { t = tt; dataStr = iso(d); } }
+      let dataStr = null;
+      if (f.elements.temdata.checked) dataStr = modoData === 'mes' ? `${f.elements.ano.value}-${pad(+f.elements.mes.value)}` : f.elements.data.value || null;
+      if (!it && !dataStr) { const [tt, d, mes] = extrairData(t, h); if ((d || mes) && tt) { t = tt; dataStr = d ? iso(d) : mes; } }
       const notas = f.elements.notas.value.trim() || null;
       const rep = f.elements.rep.checked ? 1 : 0;
       if (it) {
@@ -1305,7 +1481,7 @@ function dialogoSecao(secId) {
   const corpo = `<label class="campo"><span>Nome</span><input type="text" name="nome" value="${esc(s ? s.nome : '')}" placeholder="Ex.: Objetivo 3: Saúde" autocomplete="off" data-foco-pc></label>
     <label class="campo"><span>Descrição (opcional)</span><input type="text" name="desc" value="${esc(s ? s.descricao || '' : '')}" placeholder="Uma linha sobre esta seção"></label>
     <label class="campo"><span>Tipo</span><select name="tipo">${tipos.map((t) => `<option value="${t}"${(s ? s.tipo : 'normal') === t ? ' selected' : ''}>${TIPOS[t].rotulo}</option>`).join('')}</select>
-    <small class="ajuda">Rotina: itens voltam toda segunda. Ideias: lista estacionada, sem pressa.</small></label>
+    <small class="ajuda">Rotina: itens voltam toda Segunda. Ideias: lista estacionada, sem pressa.</small></label>
     <div class="erro" hidden></div>
     <div class="dlg-foot dir"><button type="submit" class="btn primary">${mi('check')}${s ? 'Salvar' : 'Criar seção'}</button></div>`;
   abrirDialogo(s ? 'Editar seção' : 'Nova seção', s ? 'tune' : 'create_new_folder', corpo, (f) => {
@@ -1429,7 +1605,7 @@ function ligarEventos() {
           toast(nf ? `Concluído, com ${plural(nf, 'subtópico', 'subtópicos')}. Boa!` : 'Concluído. Boa!', 'check_circle', 4000, { rotulo: 'Desfazer', fn: () => { desfazer(); desenhar(); } });
         }
         // na seção, o item concluído desce para a lista de concluídos depois da animação
-        if (it.feito && /^\d+$/.test(S.pagina) && !S.busca.trim()) { clearTimeout(timerRecolher); timerRecolher = setTimeout(() => { recemMarcados.clear(); if (!dlg().open) desenhar(); }, 900); }
+        if (it.feito && (/^\d+$/.test(S.pagina) || S.pagina === 'meses') && !S.busca.trim()) { clearTimeout(timerRecolher); timerRecolher = setTimeout(() => { recemMarcados.clear(); if (!dlg().open) desenhar(); }, 900); }
         else recemMarcados.clear();
         desenhar(); break;
       }
@@ -1454,6 +1630,7 @@ function ligarEventos() {
 
   app.addEventListener('toggle', (e) => {
     const d = e.target;
+    if (d.classList && d.classList.contains('mbloco')) { S_MESES.set(d.dataset.mes, d.open); return; }
     if (d.classList && d.classList.contains('cbloco')) { if (d.open) S.blocos.add(d.dataset.bloco); else S.blocos.delete(d.dataset.bloco); return; }
     if (!d.classList || !d.classList.contains('feitos')) return;
     if (d.open) S.abertos.add(d.dataset.grupo); else S.abertos.delete(d.dataset.grupo);
@@ -1463,13 +1640,13 @@ function ligarEventos() {
     const inp = e.target.closest('[data-qa]');
     if (!inp || e.key !== 'Enter' || e.isComposing) return;
     e.preventDefault();
-    let [t, d] = extrairData(inp.value, hoje());
+    let [t, d, mes] = extrairData(inp.value, hoje());
     if (!t) return;
-    if (!d && inp.dataset.hoje) d = hoje(); // na Agenda do Início, sem data no texto vale hoje
+    if (!d && !mes && inp.dataset.hoje) d = hoje(); // na Agenda do Início, sem data no texto vale hoje
     const sub = inp.dataset.sub || null;
-    criarItem(+inp.dataset.sec, t, { subsecao: sub, data: d ? iso(d) : null });
+    criarItem(+inp.dataset.sec, t, { subsecao: sub, data: d ? iso(d) : mes || null });
     inp.value = '';
-    toast(`Adicionado: ${t}${d ? ' · ' + dataCurta(d) : ''}`, 'add_task');
+    toast(`Adicionado: ${t}${d ? ' · ' + dataCurta(d) : mes ? ' · ' + mesCurto(paraMes(mes)) : ''}`, 'add_task');
     desenhar();
   });
 

@@ -47,6 +47,8 @@
   }
 
   /** Dados da vitrine: tudo inventado, para quem abre o site com ?demo e para os prints do README. */
+  /** 'AAAA-MM' daqui a n meses (data só com o mês). */
+  function mesRel(n) { const x = new Date(); const d = new Date(x.getFullYear(), x.getMonth() + n, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; }
   function vitrine() {
     const secoes = [
       { id: 1, nome: 'Ativos agora', descricao: 'o que está na mão esta semana', tipo: 'ativos', ordem: 1 },
@@ -83,6 +85,9 @@
       it(6, 'Aniversário da Marina', { data: dataRel(12) }),
       it(7, 'Viagem para a serra no feriado'),
       it(7, 'Aprender a fazer pão'),
+      it(5, 'Fazer a prova de nivelamento', { data: mesRel(1) }),
+      it(4, 'Renovar o domínio do site', { subsecao: 'Site', data: mesRel(3) }),
+      it(3, 'Decidir sobre a troca de plano de celular', { data: mesRel(0) }),
     ];
     itens.push(it(4, 'Rascunho do texto', { subsecao: 'Site', parent_id: 11, feito: 1, feito_em: T }));
     itens.push(it(4, 'Escolher a foto', { subsecao: 'Site', parent_id: 11 }));

@@ -1016,14 +1016,16 @@ async function gGet(caminho) {
 
 /** Lê as agendas marcadas na conta e os eventos de hoje até G_DIAS dias. Devolve { eventos, falhas }. */
 async function lerEventosGoogle() {
-  if (DEMO_ATIVO) return { eventos: window.PainelDemo.eventosGoogle(), falhas: 0 };
+  // só a agenda principal: feriados, datas comemorativas e outras agendas assinadas ficam de fora
+  if (DEMO_ATIVO) return { eventos: window.PainelDemo.eventosGoogle().filter((e) => e.id.startsWith('demo|')), falhas: 0, principal: 'demo' };
   const ini = hoje(), fim = somaDias(ini, G_DIAS + 1);
   const lista = await gGet('users/me/calendarList?minAccessRole=reader&maxResults=50');
-  const agendas = (lista.items || []).filter((c) => (c.selected || c.primary) && !c.hidden);
+  const agendas = (lista.items || []).filter((c) => c.primary);
+  if (!agendas.length) throw new Error('sem agenda principal');
   let falhas = 0;
   const partes = await Promise.all(agendas.map((c) =>
     gGet(`calendars/${encodeURIComponent(c.id)}/events?singleEvents=true&orderBy=startTime&maxResults=250&timeMin=${encodeURIComponent(ini.toISOString())}&timeMax=${encodeURIComponent(fim.toISOString())}`)
-      .then((r) => (r.items || []).filter((e) => e.status !== 'cancelled' && e.start).map((e) => ({
+      .then((r) => (r.items || []).filter((e) => e.status !== 'cancelled' && e.start && e.eventType !== 'workingLocation').map((e) => ({
         id: `${c.id}|${e.id}`,
         titulo: String(e.summary || '(sem título)').trim(),
         inicio: e.start.dateTime || e.start.date,
@@ -1031,7 +1033,7 @@ async function lerEventosGoogle() {
         diaInteiro: !!(e.start.date && !e.start.dateTime),
       })))
       .catch((e) => { if (e.message === 'expirou') throw e; falhas++; return []; })));
-  return { eventos: [].concat(...partes), falhas };
+  return { eventos: [].concat(...partes), falhas, principal: agendas[0].id };
 }
 
 /** Traz os eventos do Google para a seção Agenda: cria o que é novo, atualiza o que mudou e tira o que sumiu. */
@@ -1066,10 +1068,13 @@ async function sincronizarGoogle() {
       mapa[ev.id] = novo._k; novos++;
     }
   }
+  let feriados = 0;
   for (const [id, k] of Object.entries(mapa)) {
     if (vistos.has(id)) continue;
     const it = porK.get(k);
     if (!it || !S.itens.includes(it)) { delete mapa[id]; continue; }
+    // veio de outra agenda (feriados, datas comemorativas...): sai do painel, mesmo marcado ou passado
+    if (res.principal && !id.startsWith(res.principal + '|')) { excluirItem(it); delete mapa[id]; feriados++; continue; }
     const dd = paraData(it.data);
     if (!dd) { delete mapa[id]; continue; } // passou a ser "só o mês" ou ficou sem data: não é mais da sincronização
     const dia = iso(dd);
@@ -1083,6 +1088,7 @@ async function sincronizarGoogle() {
   if (novos) partes.push(plural(novos, 'novo', 'novos'));
   if (mudou) partes.push(plural(mudou, 'atualizado', 'atualizados'));
   if (tirados) partes.push(plural(tirados, 'removido', 'removidos'));
+  if (feriados) partes.push(`${plural(feriados, 'feriado ou data comemorativa removido', 'feriados e datas comemorativas removidos')}`);
   toast(partes.length ? `Agenda sincronizada: ${partes.join(', ')}.` : 'A agenda já estava em dia com o Google.', 'event_available', 5000);
   if (res.falhas) setTimeout(() => toast(`${plural(res.falhas, 'agenda do Google não carregou', 'agendas do Google não carregaram')}. Nada foi removido.`, 'error', 7000), 5200);
   desenhar();

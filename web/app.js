@@ -670,9 +670,9 @@ function paginaConcluidos(info, h) {
   };
   const blocos = [
     ['dia', 'Hoje', `${DIAS[diaSemana(h)]}, ${pad(h.getDate())}/${pad(h.getMonth() + 1)}`],
-    ['semana', 'Mais cedo nesta semana', `desde segunda, ${pad(seg.getDate())}/${pad(seg.getMonth() + 1)}`],
-    ['mes', 'Mais cedo neste mês', `antes desta semana, em ${MESES[h.getMonth()]}`],
-    ['ano', 'Mais cedo neste ano', `antes de ${MESES[h.getMonth()]}, em ${h.getFullYear()}`],
+    ['semana', 'Esta semana', `de segunda, ${pad(seg.getDate())}/${pad(seg.getMonth() + 1)}, até ontem`],
+    ['mes', 'Este mês', `${MESES[h.getMonth()]}, antes desta semana`],
+    ['ano', 'Este ano', `${h.getFullYear()}, antes de ${MESES[h.getMonth()]}`],
     ['antes', 'Anos anteriores', `antes de ${h.getFullYear()}`],
   ];
   for (const [k, titulo, sub] of blocos) {

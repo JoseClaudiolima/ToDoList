@@ -19,7 +19,7 @@
       { id: 7, nome: 'Futuro', descricao: 'ideias para depois', tipo: 'ideias', ordem: 7 },
     ];
     let id = 0;
-    const it = (secao_id, titulo, o) => Object.assign({ id: ++id, secao_id, subsecao: null, titulo, notas: null, data: null, feito: 0,
+    const it = (secao_id, titulo, o) => Object.assign({ id: ++id, secao_id, subsecao: null, titulo, notas: null, data: null, etiqueta: null, feito: 0,
       feito_em: null, repete_semanal: secao_id === 2 ? 1 : 0, parent_id: null, ordem: id, criado_em: T, atualizado_em: T }, o || {});
     const itens = [
       it(1, 'Mandar o pedido de início do estágio'),
@@ -30,13 +30,13 @@
       it(3, 'Candidatar agora ou esperar a efetivação?', { notas: 'Comparar salário e prazo das duas opções.' }),
       it(3, 'O curso de NR-10 vale a pena?'),
       it(4, 'Juntar os documentos do semestre passado', { subsecao: 'Estágio' }),
-      it(4, 'Pegar a assinatura do supervisor', { subsecao: 'Estágio', data: dataRel(9) }),
+      it(4, 'Pegar a assinatura do supervisor', { subsecao: 'Estágio', data: dataRel(9), etiqueta: 'UNIP' }),
       it(4, 'Escrever o relatório final', { subsecao: 'Estágio' }),
       it(4, 'Listar as atividades possíveis', { subsecao: 'Extensão (326h)', feito: 1, feito_em: T }),
       it(4, 'Apresentar as atividades', { subsecao: 'Extensão (326h)', data: dataRel(-1) }),
-      it(5, 'Atualizar o currículo'),
+      it(5, 'Atualizar o currículo', { etiqueta: 'EDP' }),
       it(5, 'Ver cursos do SENAI', { notas: 'Escolher um que apareça nas vagas.' }),
-      it(6, 'Prova de circuitos', { data: dataRel(5) }),
+      it(6, 'Prova de circuitos', { data: dataRel(5), etiqueta: 'IFSP' }),
       it(6, 'Consulta no dentista', { data: dataRel(20) }),
       it(7, 'Montar um serviço de formatação de PC'),
       it(7, 'Aprender inglês por diversão'),
@@ -60,13 +60,13 @@
       { id: 7, nome: 'Ideias', descricao: 'para um dia', tipo: 'ideias', ordem: 7 },
     ];
     let id = 0;
-    const it = (secao_id, titulo, o) => Object.assign({ id: ++id, secao_id, subsecao: null, titulo, notas: null, data: null, feito: 0,
+    const it = (secao_id, titulo, o) => Object.assign({ id: ++id, secao_id, subsecao: null, titulo, notas: null, data: null, etiqueta: null, feito: 0,
       feito_em: null, repete_semanal: secao_id === 2 ? 1 : 0, parent_id: null, ordem: id, criado_em: T, atualizado_em: T }, o || {});
     const agoraTxt = (() => { const x = new Date(); return `${dataRel(0)} ${String(x.getHours()).padStart(2, '0')}:00:00`; })();
     const itens = [
-      it(1, 'Enviar a proposta para o cliente', { data: dataRel(1) }),
-      it(1, 'Revisar o orçamento do mês'),
-      it(1, 'Marcar a revisão do carro', { data: dataRel(3) }),
+      it(1, 'Enviar a proposta para o cliente', { data: dataRel(1), etiqueta: 'Trabalho' }),
+      it(1, 'Revisar o orçamento do mês', { etiqueta: 'Casa' }),
+      it(1, 'Marcar a revisão do carro', { data: dataRel(3), etiqueta: 'Casa' }),
       it(2, 'Ir à academia 3 vezes'),
       it(2, 'Planejar o cardápio da semana', { feito: 1, feito_em: agoraTxt }),
       it(2, 'Ler 30 páginas do livro'),
@@ -76,17 +76,17 @@
       it(4, 'Escolher o modelo do site', { subsecao: 'Site', feito: 1, feito_em: T }),
       it(4, 'Escrever a página Sobre', { subsecao: 'Site' }),
       it(4, 'Publicar no domínio próprio', { subsecao: 'Site', data: dataRel(6) }),
-      it(4, 'Post de lançamento', { subsecao: 'Divulgação', data: dataRel(8) }),
+      it(4, 'Post de lançamento', { subsecao: 'Divulgação', data: dataRel(8), etiqueta: 'Trabalho' }),
       it(4, 'Pedir opinião a três amigos', { subsecao: 'Divulgação' }),
-      it(5, 'Terminar o módulo 4', { data: dataRel(-1) }),
+      it(5, 'Terminar o módulo 4', { data: dataRel(-1), etiqueta: 'Inglês' }),
       it(5, 'Ver um episódio sem legenda'),
       it(5, 'Marcar uma conversa com um nativo'),
-      it(6, 'Consulta no dentista', { data: dataRel(5) }),
+      it(6, 'Consulta no dentista', { data: dataRel(5), etiqueta: 'Saúde' }),
       it(6, 'Aniversário da Marina', { data: dataRel(12) }),
       it(7, 'Viagem para a serra no feriado'),
       it(7, 'Aprender a fazer pão'),
-      it(5, 'Fazer a prova de nivelamento', { data: mesRel(1) }),
-      it(4, 'Renovar o domínio do site', { subsecao: 'Site', data: mesRel(3) }),
+      it(5, 'Fazer a prova de nivelamento', { data: mesRel(1), etiqueta: 'Inglês' }),
+      it(4, 'Renovar o domínio do site', { subsecao: 'Site', data: mesRel(3), etiqueta: 'Trabalho' }),
       it(3, 'Decidir sobre a troca de plano de celular', { data: mesRel(0) }),
     ];
     itens.push(it(4, 'Rascunho do texto', { subsecao: 'Site', parent_id: 11, feito: 1, feito_em: T }));

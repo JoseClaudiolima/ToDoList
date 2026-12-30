@@ -642,3 +642,24 @@ html[data-tema="escuro"] input[type=date]::-webkit-calendar-picker-indicator { f
 @media (max-width: 768px) { .seg-data button { min-height: 38px; padding: 0 16px; font-size: 14px; } }
 .mbloco .g-dia { padding: 14px 10px 2px; }
 @media (max-width: 768px) { .mbloco .g-dia { padding-left: 8px; } }
+
+/* etiquetas */
+.pill.p-etq { background: color-mix(in srgb, var(--c) 14%, transparent); color: color-mix(in srgb, var(--c) 55%, var(--text)); border-color: transparent; font-weight: 600; }
+html[data-tema="escuro"] .pill.p-etq { color: color-mix(in srgb, var(--c) 70%, var(--text)); }
+.filtro-etq { display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 2px 4px; margin: 0 0 12px; }
+@media (max-width: 768px) { .filtro-etq { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; } }
+.filtro-etq::-webkit-scrollbar { display: none; }
+.fe { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 12px; border-radius: 999px;
+  border: 1px solid var(--border); background: var(--surface); color: var(--text-2); font-size: 13px; font-weight: 550; }
+.fe .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
+.fe span { color: var(--muted); font-weight: 500; font-size: 12px; }
+.fe:hover { color: var(--text); border-color: color-mix(in srgb, var(--c, var(--accent)) 40%, var(--border)); }
+.fe.on { background: color-mix(in srgb, var(--c, var(--accent)) 14%, var(--surface)); border-color: color-mix(in srgb, var(--c, var(--accent)) 45%, transparent); color: var(--text); }
+.sr-n { color: var(--muted); font-size: 13px; }
+.cores { display: flex; flex-wrap: wrap; gap: 10px; }
+.cor { position: relative; width: 32px; height: 32px; cursor: pointer; }
+.cor input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.cor span { display: block; width: 100%; height: 100%; border-radius: 50%; background: var(--c); box-shadow: inset 0 0 0 1px rgba(0,0,0,.08); }
+.cor input:checked + span { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--c); }
+.cor input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 4px; }
+@media (max-width: 768px) { .fe { min-height: 38px; padding: 0 14px; font-size: 14px; } .cor { width: 38px; height: 38px; } }

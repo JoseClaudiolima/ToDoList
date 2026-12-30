@@ -101,7 +101,7 @@ function extrairData(texto, h) {
 // ------------------------------------------------------------------ estado
 const S = {
   secoes: [], itens: [], meta: {}, foco: [],
-  pagina: 'visao', busca: '', ocultar: false, tema: 'claro',
+  pagina: 'visao', busca: '', ocultar: false, tema: 'claro', gmapa: {}, blocos: new Set(['dia', 'semana']),
   pronto: false, carregadoEm: 0, abertos: new Set(),
 };
 let sb = null;
@@ -284,7 +284,7 @@ function focoSalvar(silencioso) {
 /** Tira do foco itens apagados ou que já estão numa seção de ativos. */
 function limparFoco() {
   const ativos = new Set(S.secoes.filter((s) => s.tipo === 'ativos').map((s) => s.id));
-  const vivos = S.foco.filter((k, i, a) => a.indexOf(k) === i && porK.has(k) && S.itens.includes(porK.get(k)) && !ativos.has(porK.get(k).secao_id));
+  const vivos = S.foco.filter((k, i, a) => a.indexOf(k) === i && porK.has(k) && S.itens.includes(porK.get(k)) && !ativos.has(porK.get(k).secao_id) && !porK.get(k).paiK);
   if (vivos.length !== S.foco.length) { S.foco = vivos; focoSalvar(true); }
 }
 
@@ -293,6 +293,17 @@ function marcarFeito(it, feito) {
   it.feito_em = feito ? agora() : null;
   it.atualizado_em = agora();
   salvarItem(it, { feito: it.feito, feito_em: it.feito_em, atualizado_em: it.atualizado_em });
+}
+
+/** Marca ou desmarca respeitando os subtópicos. Devolve uma função que desfaz exatamente o que mudou. */
+function alternarFeito(it, feito) {
+  const mexidos = [[it, it.feito, it.feito_em]];
+  marcarFeito(it, feito);
+  if (feito) for (const f of filhosDe(it)) if (!f.feito) { mexidos.push([f, f.feito, f.feito_em]); marcarFeito(f, true); }
+  if (!feito && it.paiK) { const pai = porK.get(it.paiK); if (pai && pai.feito) { mexidos.push([pai, pai.feito, pai.feito_em]); marcarFeito(pai, false); } }
+  const desfazer = () => { for (const [x, f0, em0] of mexidos) if (S.itens.includes(x) && (x.feito !== f0 || x.feito_em !== em0)) atualizarItem(x, { feito: f0, feito_em: em0 }); };
+  desfazer.filhos = feito ? mexidos.length - 1 : 0;
+  return desfazer;
 }
 
 function atualizarItem(it, campos) {
@@ -377,6 +388,8 @@ async function carregar(versao) {
   S.meta = {};
   for (const m of c.data) S.meta[m.chave] = m.valor;
   S.foco = String(S.meta[FOCO] || '').split(',').map((x) => kPorId.get(+x)).filter(Boolean);
+  S.gmapa = {};
+  try { for (const [ev, id] of Object.entries(JSON.parse(S.meta[G_MAPA] || '{}'))) if (kPorId.has(+id)) S.gmapa[ev] = kPorId.get(+id); } catch (e) { /* mapa vazio */ }
   S.carregadoEm = Date.now();
   resetarRotinaSePreciso();
   limparFoco();
@@ -392,8 +405,12 @@ function htmlItem(it, h, o) {
   const feito = !!it.feito;
   const partes = [];
   const d = paraData(it.data);
-  if (d) partes.push(`<span class="pill ${classeData(d, h, feito)}">${mi('calendar_today')}${dataCurta(d)}<i>${relativo(d, h)}</i></span>`);
+  if (d && !op.semData) partes.push(`<span class="pill ${classeData(d, h, feito)}">${mi('calendar_today')}${dataCurta(d)}<i>${relativo(d, h)}</i></span>`);
   if (it.repete_semanal && op.mostrarSemanal !== false) partes.push(`<span class="pill p-teal">${mi('autorenew')}semanal</span>`);
+  if (!it.paiK) {
+    const fs = filhosDe(it);
+    if (fs.length) { const fe = fs.filter((x) => x.feito).length; partes.push(`<span class="pill${fe === fs.length ? ' p-ok' : ''}">${mi('subdirectory_arrow_right')}${fe} de ${plural(fs.length, 'subtópico', 'subtópicos')}</span>`); }
+  }
   if (op.nomeSecao && op.info) partes.push(`<span class="pill p-sec" style="--c:${op.info.cor}"><b class="dot"></b>${esc(op.nomeSecao)}</span>`);
   if (it.notas) {
     const nota = String(it.notas).trim().replace(/\n/g, ' ');
@@ -409,7 +426,7 @@ function linhaHTML(it, h, o) {
   const extra = (it._k === destaque ? ' novo' : '') + (it._k === acabouDeMarcar ? ' marcou' : '');
   return `<div class="row${op.filho ? ' filho' : ''}${extra}" data-k="${it._k}">`
     + `<button class="ck${it.feito ? ' on' : ''}" data-act="check" role="checkbox" aria-checked="${it.feito ? 'true' : 'false'}" aria-label="${it.feito ? 'Reabrir' : 'Concluir'}: ${esc(it.titulo)}">${ICONE_CHECK}</button>`
-    + htmlItem(it, h, { info: op.info, nomeSecao: op.nomeSecao, mostrarSemanal: !(op.info && op.info.tipo === 'rotina') })
+    + htmlItem(it, h, { info: op.info, nomeSecao: op.nomeSecao, semData: op.semData, mostrarSemanal: !(op.info && op.info.tipo === 'rotina') })
     + `<div class="acts">`
     + (mover ? `<button class="ib so-pc" data-act="subir" title="Subir">${mi('keyboard_arrow_up')}</button><button class="ib so-pc" data-act="descer" title="Descer">${mi('keyboard_arrow_down')}</button>` : '')
     + (sub ? `<button class="ib so-pc" data-act="sub" title="Adicionar subtópico">${mi('subdirectory_arrow_right')}</button>` : '')
@@ -431,7 +448,7 @@ function arvore(itens) {
 function listaHTML(itens, h, ocultar, o) {
   const op = o || {};
   const [topo, filhos] = arvore(itens);
-  let html = '', feitos = '', n = 0, nf = 0;
+  let html = '', n = 0, nf = 0;
   for (const it of topo) {
     if (ocultar && it.feito) continue;
     const inf = op.info ? op.info[it.secao_id] : null;
@@ -440,12 +457,9 @@ function listaHTML(itens, h, ocultar, o) {
       if (ocultar && f.feito) continue;
       bloco += linhaHTML(f, h, { filho: true, mover: op.mover, info: inf });
     }
-    // nas seções, os concluídos ficam numa lista que abre e fecha, no fim do grupo
-    if (op.recolher && it.feito && !recemMarcados.has(it._k)) { feitos += bloco; nf++; } else { html += bloco; n++; }
-  }
-  if (nf) {
-    const aberto = S.abertos.has(op.recolher);
-    html += `<details class="feitos" data-grupo="${esc(op.recolher)}"${aberto ? ' open' : ''}><summary>${mi('expand_more', 'feitos-seta')}${plural(nf, 'concluído', 'concluídos')}</summary><div class="feitos-c">${feitos}</div></details>`;
+    // nas seções, os concluídos saem da lista (ficam na página Concluídos); o recém-marcado fica um instante
+    const temPendente = (filhos.get(it._k) || []).some((f) => !f.feito);
+    if (op.recolher && it.feito && !temPendente && !recemMarcados.has(it._k)) { nf++; } else { html += bloco; n++; }
   }
   return [html, n, nf];
 }
@@ -455,8 +469,8 @@ function cabecalhoCard(titulo, icone, cor, direita, sub) {
     + (sub ? `<div class="ch-s">${sub}</div>` : '') + `</div></div><div class="ch-r">${direita || ''}</div></div>`;
 }
 const vazio = (texto, icone, sub) => `<div class="empty">${mi(icone || 'check_circle')}<div><b>${esc(texto)}</b>${sub ? `<span>${sub}</span>` : ''}</div></div>`;
-const addRapido = (chave, secaoId, sub, placeholder) =>
-  `<label class="qa">${mi('add')}<input type="text" enterkeyhint="done" autocomplete="off" data-qa="${esc(chave)}" data-sec="${secaoId}" data-sub="${esc(sub == null ? '' : sub)}" placeholder="${esc(placeholder)}"></label>`;
+const addRapido = (chave, secaoId, sub, placeholder, hojeSemData) =>
+  `<label class="qa">${mi('add')}<input type="text" enterkeyhint="done" autocomplete="off" data-qa="${esc(chave)}" data-sec="${secaoId}" data-sub="${esc(sub == null ? '' : sub)}"${hojeSemData ? ' data-hoje="1"' : ''} placeholder="${esc(placeholder)}"></label>`;
 function anel(pct, tam, traco, cor, texto, sub) {
   const p = Math.max(0, Math.min(1, pct)) * 100;
   return `<div class="ring" style="--s:${tam}px;--w:${traco}px;--p:${p.toFixed(1)};--rc:${cor}"><div class="ring-c"><b>${esc(texto)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</div></div>`;
@@ -513,22 +527,50 @@ function paginaInicio(info, h, ocultar) {
   else html += vazio('Sem rotina ainda', 'autorenew', 'Adicione na seção Rotina o que se repete toda semana.');
   html += `</section>`;
 
-  // Próximos 7 dias (atrasados no topo), sem repetir o que já está acima
-  const mostrados = ativos.concat(foco, rotina);
-  const comData = S.itens.filter((i) => !i.feito && paraData(i.data));
-  const porData = (a, b) => (a.data < b.data ? -1 : a.data > b.data ? 1 : idOrdem(a) - idOrdem(b));
-  const hIso = iso(h), fIso = iso(fim7);
-  const atrasados = comData.filter((i) => i.data.slice(0, 10) < hIso).sort(porData).filter((i) => !repetido(i, mostrados));
-  const proximos = comData.filter((i) => i.data.slice(0, 10) >= hIso && i.data.slice(0, 10) <= fIso).sort(porData).filter((i) => !repetido(i, mostrados));
-  const unicos = [];
-  for (const i of atrasados.concat(proximos)) if (!repetido(i, unicos)) unicos.push(i);
-  const nAtr = unicos.filter((i) => paraData(i.data) < h).length;
-  const dir = nAtr ? `<span class="count c-danger">${nAtr} atrasado${nAtr > 1 ? 's' : ''}</span>` : (unicos.length ? `<span class="count">${unicos.length}</span>` : '');
-  html += `<section class="card">` + cabecalhoCard('Próximos 7 dias', 'event_upcoming', '#0EA5E9', dir, `Até ${DIAS_CURTOS[diaSemana(fim7)]}, ${pad(fim7.getDate())}/${pad(fim7.getMonth() + 1)}`);
-  if (unicos.length) for (const it of unicos) html += linhaHTML(it, h, { mover: false, sub: false, info: info[it.secao_id], nomeSecao: nomeSec(it) });
-  else html += `<div class="home-livre">Nenhum outro prazo nesta semana.</div>`;
-  html += `</section></div>`;
+  html += cartaoAgendaInicio(info, h, ativos.concat(foco, rotina), nomeSec);
+  html += `</div>`;
   return html;
+}
+
+/** Agenda do Início: próximos 7 dias por dia, com os prazos do painel, os eventos do Google e um campo para adicionar. */
+function cartaoAgendaInicio(info, h, mostrados, nomeSec) {
+  const fim7 = somaDias(h, 7);
+  const hIso = iso(h), fIso = iso(fim7);
+  const porData = (a, b) => (a.data < b.data ? -1 : a.data > b.data ? 1 : idOrdem(a) - idOrdem(b));
+  const comData = S.itens.filter((i) => !i.feito && paraData(i.data)).sort(porData);
+  const unicos = [];
+  for (const i of comData) {
+    if (i.data.slice(0, 10) > fIso || mostrados.includes(i)) continue;
+    unicos.push(i);
+  }
+  const atrasados = unicos.filter((i) => i.data.slice(0, 10) < hIso);
+  const doDia = (k) => unicos.filter((i) => i.data.slice(0, 10) === k);
+
+  const nAtr = atrasados.length;
+  const dir = nAtr ? `<span class="count c-danger">${nAtr} atrasado${nAtr > 1 ? 's' : ''}</span>` : '';
+  const sub = `Próximos 7 dias · até ${DIAS_CURTOS[diaSemana(fim7)]}, ${pad(fim7.getDate())}/${pad(fim7.getMonth() + 1)}`;
+  let corpo = '';
+  // itens da própria Agenda não precisam da pílula "Agenda" aqui
+  const opSec = (it) => (info[it.secao_id] && info[it.secao_id].tipo === 'agenda' ? null : nomeSec(it));
+  if (atrasados.length) {
+    corpo += `<div class="g-dia ag-atr"><b>Atrasados</b></div>`;
+    for (const it of atrasados) corpo += linhaHTML(it, h, { mover: false, sub: false, info: info[it.secao_id], nomeSecao: opSec(it) });
+  }
+  for (let n = 0; n <= 7; n++) {
+    const d = somaDias(h, n), k = iso(d);
+    const its = doDia(k);
+    if (!its.length) continue;
+    const rot = n === 0 ? 'Hoje' : n === 1 ? 'Amanhã' : DIAS[diaSemana(d)].split('-')[0];
+    corpo += `<div class="g-dia"><b>${rot[0].toUpperCase() + rot.slice(1)}</b><span>${pad(d.getDate())}/${pad(d.getMonth() + 1)}</span></div>`;
+    for (const it of its) corpo += linhaHTML(it, h, { mover: false, sub: false, semData: true, info: info[it.secao_id], nomeSecao: opSec(it) });
+  }
+  if (!corpo) corpo = `<div class="home-livre">Nada marcado nos próximos 7 dias.</div>`;
+  const secAg = S.secoes.find((x) => x.tipo === 'agenda');
+  const estreito = window.matchMedia && window.matchMedia('(max-width: 768px)').matches;
+  let pe = '';
+  if (secAg) pe += addRapido('agenda-inicio', secAg.id, null, estreito ? 'Adicionar · ex.: dentista sexta' : 'Adicionar à agenda · ex.: dentista sexta (sem dia, fica para hoje)', true);
+  if (secAg && temGoogle()) { setTimeout(prepararGoogle, 0); pe += botaoSync('link-btn'); }
+  return `<section class="card card-agenda">` + cabecalhoCard('Agenda', TIPOS.agenda.icone, TIPOS.agenda.cor, dir, sub) + corpo + pe + `</section>`;
 }
 
 function paginaSecao(sec, info, h, ocultar) {
@@ -548,7 +590,9 @@ function paginaSecao(sec, info, h, ocultar) {
   let html = `<div class="pagina"><div class="sh sh-faixa${ideia ? ' sh-ideia' : ''}" style="--c:${inf.cor}"><div class="sh-l"><div class="sh-ic">${mi(inf.icone)}</div><div><h1>${esc(sec.nome)}</h1>`
     + (desc ? `<p>${esc(desc[0].toUpperCase() + desc.slice(1))}</p>` : '')
     + `<div class="chips">${chips.join('')}</div></div></div><div class="sh-r">${ideia || sec.tipo === 'agenda' ? '' : anel(pct, 72, 7, inf.cor, `${Math.round(pct * 100)}%`, `${f} de ${t}`)}</div></div>`;
-  html += `<div class="acoes"><button class="btn primary" data-act="novo" data-sec="${sec.id}">${mi('add')}Novo item</button><button class="btn" data-act="editar-secao" data-sec="${sec.id}">${mi('tune')}Editar seção</button></div>`;
+  html += `<div class="acoes"><button class="btn primary" data-act="novo" data-sec="${sec.id}">${mi('add')}Novo item</button>`
+    + (sec.tipo === 'agenda' && temGoogle() ? botaoSync('btn') : '')
+    + `<button class="btn" data-act="editar-secao" data-sec="${sec.id}">${mi('tune')}Editar seção</button></div>`;
   if (ideia) html += `<div class="banner">${mi('lightbulb')}<div><b>Ideias estacionadas.</b> Sem prazo e sem pressa. Quando uma virar prioridade, abra o item (${mi('more_horiz', 'inl')}) e mova para outra seção.</div></div>`;
   if (sec.tipo === 'rotina') html += `<div class="banner b-teal">${mi('autorenew')}<div><b>Rotina semanal.</b> Os itens voltam a ficar pendentes sozinhos toda segunda-feira.</div></div>`;
 
@@ -566,14 +610,79 @@ function paginaSecao(sec, info, h, ocultar) {
         + (ideia || !topoG.length || !fg ? '' : barra(fg / topoG.length, inf.cor));
     }
     const [lh, n, nf] = listaHTML(lst, h, ocultar, { info, recolher: `${sec.id}|${nomeG || ''}` });
-    if (lst.length && n === 0) html += vazio('Tudo concluído aqui', 'task_alt', nf ? '' : `${plural(topoG.length, 'item concluído está oculto', 'itens concluídos estão ocultos')}.`);
+    if (lst.length && n === 0) html += vazio('Tudo concluído aqui', 'task_alt', `${plural(nf || topoG.length, 'item está', 'itens estão')} em <a href="#/concluidos">Concluídos</a>.`);
     else if (!lst.length) html += vazio('Nada por aqui ainda', inf.icone, 'Escreva abaixo e tecle Enter para adicionar o primeiro item.');
     html += lh;
     html += addRapido(`s${sec.id}|${nomeG || ''}`, sec.id, nomeG, ideia ? 'Anotar uma ideia e teclar Enter' : 'Adicionar item e teclar Enter');
     html += `</section>`;
     gi++;
   }
-  if (sec.tipo === 'agenda') html += cartaoGoogle(h);
+  return html + `</div>`;
+}
+
+/** Concluídos separados por quando foram feitos: hoje, resto da semana, resto do mês, resto do ano, antes. */
+function concluidosPorBloco(h) {
+  const hIso = iso(h), sIso = iso(segundaDaSemana(h));
+  const mIso = `${h.getFullYear()}-${pad(h.getMonth() + 1)}-01`, aIso = `${h.getFullYear()}-01-01`;
+  const b = { dia: [], semana: [], mes: [], ano: [], antes: [] };
+  for (const it of S.itens) {
+    if (!it.feito) continue;
+    const d = String(it.feito_em || '').slice(0, 10);
+    if (!d) b.antes.push(it);
+    else if (d >= hIso) b.dia.push(it);
+    else if (d >= sIso) b.semana.push(it);
+    else if (d >= mIso) b.mes.push(it);
+    else if (d >= aIso) b.ano.push(it);
+    else b.antes.push(it);
+  }
+  const recente = (x, y) => String(y.feito_em || '').localeCompare(String(x.feito_em || '')) || idOrdem(y) - idOrdem(x);
+  for (const k of Object.keys(b)) b[k].sort(recente);
+  b.semanaTotal = b.dia.length + b.semana.length;
+  return b;
+}
+
+function quandoFeito(it, h) {
+  const v = String(it.feito_em || '');
+  const d = paraData(v.slice(0, 10));
+  if (!d) return '';
+  const hr = v.length >= 16 ? v.slice(11, 16) : '';
+  const n = difDias(h, d);
+  const antigo = d < new Date(h.getFullYear(), h.getMonth(), 1);
+  const dia = n === 0 ? 'hoje' : n === 1 ? 'ontem' : `${DIAS_CURTOS[diaSemana(d)]}, ${pad(d.getDate())}/${pad(d.getMonth() + 1)}${antigo ? '/' + String(d.getFullYear()).slice(2) : ''}`;
+  return hr && n <= 1 ? `${dia} às ${hr}` : dia;
+}
+
+function paginaConcluidos(info, h) {
+  const b = concluidosPorBloco(h);
+  const cor = '#10B981';
+  const seg = segundaDaSemana(h);
+  let html = `<div class="pagina"><div class="sh sh-faixa" style="--c:${cor}"><div class="sh-l"><div class="sh-ic">${mi('task_alt')}</div><div><h1>Concluídos</h1><p>O que você já terminou</p>`
+    + `<div class="chips"><span class="pill p-neutral">${b.dia.length} hoje</span><span class="pill p-neutral">${b.semanaTotal} nesta semana</span></div></div></div></div>`;
+  const linha = (it) => {
+    const inf = info[it.secao_id];
+    const pai = it.paiK ? porK.get(it.paiK) : null;
+    const partes = [`<span class="pill p-ok">${mi('check')}${esc(quandoFeito(it, h))}</span>`];
+    if (inf) partes.push(`<span class="pill p-sec" style="--c:${inf.cor}"><b class="dot"></b>${esc(rotuloCurto((secao(it.secao_id) || {}).nome))}</span>`);
+    if (pai) partes.push(`<span class="pill p-neutral">${mi('subdirectory_arrow_right')}${esc(pai.titulo.slice(0, 40))}${pai.titulo.length > 40 ? '…' : ''}</span>`);
+    return `<div class="row row-c" data-k="${it._k}"><span class="c-ic" aria-hidden="true">${mi('check_circle')}</span>`
+      + `<div class="it" data-act="editar"><div class="it-t">${esc(it.titulo)}</div><div class="it-m">${partes.join('')}</div></div>`
+      + `<div class="acts"><button class="ib" data-act="editar" title="Abrir, reabrir ou excluir">${mi('more_horiz')}</button></div></div>`;
+  };
+  const blocos = [
+    ['dia', 'Hoje', `${DIAS[diaSemana(h)]}, ${pad(h.getDate())}/${pad(h.getMonth() + 1)}`],
+    ['semana', 'Mais cedo nesta semana', `desde segunda, ${pad(seg.getDate())}/${pad(seg.getMonth() + 1)}`],
+    ['mes', 'Mais cedo neste mês', `antes desta semana, em ${MESES[h.getMonth()]}`],
+    ['ano', 'Mais cedo neste ano', `antes de ${MESES[h.getMonth()]}, em ${h.getFullYear()}`],
+    ['antes', 'Anos anteriores', `antes de ${h.getFullYear()}`],
+  ];
+  for (const [k, titulo, sub] of blocos) {
+    const lst = b[k];
+    if (k === 'antes' && !lst.length) continue;
+    const aberto = S.blocos.has(k);
+    html += `<details class="card cbloco" data-bloco="${k}"${aberto ? ' open' : ''}><summary class="cb-h"><span class="mi cb-seta" aria-hidden="true">expand_more</span>`
+      + `<div class="cb-t"><b>${titulo}</b><span>${esc(sub)}</span></div><span class="count${lst.length ? ' c-ok' : ''}">${lst.length}</span></summary>`
+      + `<div class="cb-c">${lst.length ? lst.map(linha).join('') : `<div class="home-livre cb-vazio">Nada concluído ${k === 'dia' ? 'hoje ainda' : 'aqui'}.</div>`}</div></details>`;
+  }
   return html + `</div>`;
 }
 
@@ -613,9 +722,15 @@ function paginaGerenciar(info) {
 
 // ------------------------------------------------------------------ Google Agenda (só leitura, direto do navegador)
 // Nada da agenda vai para o Supabase. O acesso dura 1 hora; depois um toque em "Atualizar" pede de novo.
-const G = { eventos: null, carregando: false, erro: '', token: null, expira: 0, cliente: null, buscadoEm: 0 };
+const G = { carregando: false, token: null, expira: 0, cliente: null, sincronizadoEm: null };
+const G_MAPA = 'google_sync';
 const G_ESCOPO = 'https://www.googleapis.com/auth/calendar.readonly';
-const G_DIAS = 14;
+const G_DIAS = 7; // a sincronização traz hoje e os próximos 7 dias
+const temGoogle = () => !!(googleId() || DEMO_ATIVO);
+function botaoSync(classe) {
+  const quando = G.sincronizadoEm ? `<span class="b-sync-q"> · ${hora(G.sincronizadoEm)}</span>` : '';
+  return `<button class="${classe} b-sync" data-act="g-sync"${G.carregando ? ' disabled' : ''}>${G.carregando ? '<span class="spin"></span>Sincronizando…' : mi('sync') + 'Sincronizar com o Google' + quando}</button>`;
+}
 const googleId = () => ((window.PAINEL_CONFIG || {}).GOOGLE_CLIENT_ID || '').trim();
 const googleLigado = () => lerLocal('painel_google', '') === '1';
 (function lerTokenGuardado() {
@@ -649,37 +764,29 @@ function criarClienteGoogle() {
   G.cliente = window.google.accounts.oauth2.initTokenClient({
       client_id: googleId(), scope: G_ESCOPO,
     callback: (r) => {
-        if (!r || r.error || !r.access_token) { G.carregando = false; G.erro = r && r.error === 'access_denied' ? 'Você não liberou o acesso à agenda.' : 'O Google não liberou o acesso agora.'; desenhar(); return; }
+        if (!r || r.error || !r.access_token) { G.carregando = false; toast(r && r.error === 'access_denied' ? 'Você não liberou o acesso à agenda.' : 'O Google não liberou o acesso agora.', 'error', 6000); desenhar(); return; }
         G.token = r.access_token; G.expira = Date.now() + (Number(r.expires_in) || 3600) * 1000;
         try { sessionStorage.setItem('painel_google_token', JSON.stringify({ token: G.token, expira: G.expira })); } catch (e) { /* sem armazenamento */ }
         gravarLocal('painel_google', '1');
-        buscarEventos();
+        sincronizarGoogle();
       },
-      error_callback: () => { G.carregando = false; G.erro = 'A janela do Google foi fechada ou bloqueada.'; desenhar(); },
+      error_callback: () => { G.carregando = false; toast('A janela do Google foi fechada ou bloqueada.', 'error', 6000); desenhar(); },
   });
 }
 
-/** Pede o acesso (abre a janelinha do Google). Roda direto no toque, sem esperar nada antes. */
-function conectarGoogle() {
-  if (DEMO_ATIVO) { gravarLocal('painel_google', '1'); G.token = 'demo'; G.expira = Date.now() + 3600e3; buscarEventos(); return; }
-  G.erro = '';
+/** Toque em "Sincronizar": com acesso aberto, sincroniza; sem, abre a janelinha do Google na hora (sem esperar nada antes). */
+function tocarSync() {
+  if (G.carregando) return;
+  if (G.token && G.expira > Date.now() + 30000) { sincronizarGoogle(); return; }
+  if (DEMO_ATIVO) { gravarLocal('painel_google', '1'); G.token = 'demo'; G.expira = Date.now() + 3600e3; sincronizarGoogle(); return; }
   if (!G.cliente) {
-    if (G.erroScript) G.erro = 'Não consegui carregar o login do Google. Confira a internet e recarregue.';
-    else G.info = 'Carregando o Google… toque de novo em um instante.';
+    if (G.erroScript) toast('Não consegui carregar o login do Google. Confira a internet e recarregue.', 'error', 6000);
+    else toast('Carregando o Google… toque de novo em um instante.', 'sync');
     prepararGoogle();
-    desenhar();
     return;
   }
   G.carregando = true;
   G.cliente.requestAccessToken({ prompt: googleLigado() ? '' : 'consent' });
-  desenhar();
-}
-
-function desconectarGoogle() {
-  const t = G.token;
-  G.token = null; G.expira = 0; G.eventos = null; G.erro = '';
-  try { sessionStorage.removeItem('painel_google_token'); localStorage.removeItem('painel_google'); } catch (e) { /* sem armazenamento */ }
-  if (t && t !== 'demo' && window.google && window.google.accounts && window.google.accounts.oauth2) window.google.accounts.oauth2.revoke(t, () => {});
   desenhar();
 }
 
@@ -690,87 +797,90 @@ async function gGet(caminho) {
   return r.json();
 }
 
-/** Lê as agendas marcadas na conta e os eventos dos próximos dias. */
-async function buscarEventos() {
+/** Lê as agendas marcadas na conta e os eventos de hoje até G_DIAS dias. Devolve { eventos, falhas }. */
+async function lerEventosGoogle() {
+  if (DEMO_ATIVO) return { eventos: window.PainelDemo.eventosGoogle(), falhas: 0 };
+  const ini = hoje(), fim = somaDias(ini, G_DIAS + 1);
+  const lista = await gGet('users/me/calendarList?minAccessRole=reader&maxResults=50');
+  const agendas = (lista.items || []).filter((c) => (c.selected || c.primary) && !c.hidden);
+  let falhas = 0;
+  const partes = await Promise.all(agendas.map((c) =>
+    gGet(`calendars/${encodeURIComponent(c.id)}/events?singleEvents=true&orderBy=startTime&maxResults=250&timeMin=${encodeURIComponent(ini.toISOString())}&timeMax=${encodeURIComponent(fim.toISOString())}`)
+      .then((r) => (r.items || []).filter((e) => e.status !== 'cancelled' && e.start).map((e) => ({
+        id: `${c.id}|${e.id}`,
+        titulo: String(e.summary || '(sem título)').trim(),
+        inicio: e.start.dateTime || e.start.date,
+        fim: e.end && (e.end.dateTime || e.end.date),
+        diaInteiro: !!(e.start.date && !e.start.dateTime),
+      })))
+      .catch((e) => { if (e.message === 'expirou') throw e; falhas++; return []; })));
+  return { eventos: [].concat(...partes), falhas };
+}
+
+/** Traz os eventos do Google para a seção Agenda: cria o que é novo, atualiza o que mudou e tira o que sumiu. */
+async function sincronizarGoogle() {
+  const secAg = S.secoes.find((x) => x.tipo === 'agenda');
+  if (!secAg) { G.carregando = false; toast('Crie uma seção do tipo Agenda para sincronizar.', 'info', 6000); desenhar(); return; }
   if (!G.token || G.expira < Date.now()) { G.token = null; G.carregando = false; desenhar(); return; }
-  G.carregando = true; G.erro = ''; desenhar();
-  try {
-    let eventos;
-    if (DEMO_ATIVO) eventos = window.PainelDemo.eventosGoogle();
-    else {
-      const ini = hoje(), fim = somaDias(ini, G_DIAS);
-      const lista = await gGet('users/me/calendarList?minAccessRole=reader&maxResults=50');
-      const agendas = (lista.items || []).filter((c) => (c.selected || c.primary) && !c.hidden);
-      let falhas = 0;
-      const partes = await Promise.all(agendas.map((c) =>
-        gGet(`calendars/${encodeURIComponent(c.id)}/events?singleEvents=true&orderBy=startTime&maxResults=100&timeMin=${encodeURIComponent(ini.toISOString())}&timeMax=${encodeURIComponent(fim.toISOString())}`)
-          .then((r) => (r.items || []).filter((e) => e.status !== 'cancelled').map((e) => ({
-            titulo: e.summary || '(sem título)',
-            inicio: e.start && (e.start.dateTime || e.start.date),
-            fim: e.end && (e.end.dateTime || e.end.date),
-            diaInteiro: !!(e.start && e.start.date && !e.start.dateTime),
-            agenda: c.summaryOverride || c.summary || '',
-            cor: c.backgroundColor || '#4285F4',
-          })))
-          .catch((e) => { if (e.message === 'expirou') throw e; falhas++; return []; })));
-      eventos = [].concat(...partes);
-      G.aviso = falhas ? `${plural(falhas, 'agenda não carregou', 'agendas não carregaram')}.` : '';
-    }
-    eventos.sort((a, b) => (paraInstante(a) - paraInstante(b)) || a.titulo.localeCompare(b.titulo));
-    G.eventos = eventos; G.buscadoEm = Date.now();
-  } catch (e) {
-    G.erro = e.message === 'expirou' ? '' : 'Não consegui ler a agenda agora.';
+  G.carregando = true; desenhar();
+  let res;
+  try { res = await lerEventosGoogle(); } catch (e) {
+    G.carregando = false;
+    toast(e.message === 'expirou' ? 'O acesso ao Google expirou. Toque em Sincronizar de novo.' : 'Não consegui ler a agenda do Google agora.', 'error', 7000);
+    desenhar(); return;
   }
-  G.carregando = false;
+  const h = hoje(), hIso = iso(h), fIso = iso(somaDias(h, G_DIAS));
+  const mapa = S.gmapa; // id do evento -> _k do item
+  const vistos = new Set();
+  let novos = 0, mudou = 0, tirados = 0;
+  for (const ev of res.eventos) {
+    const dEv = diaDoEvento(ev);
+    const d = dEv < h ? h : dEv; // começou antes e ainda está acontecendo: fica em hoje
+    if (ev.diaInteiro && dEv < h) { const f = paraData(ev.fim); if (f && f <= h) continue; }
+    const data = iso(d);
+    if (data > fIso) continue;
+    const titulo = ev.diaInteiro || dEv < h ? ev.titulo : `${hora(ev.inicio)} ${ev.titulo}`;
+    vistos.add(ev.id);
+    const it = mapa[ev.id] ? porK.get(mapa[ev.id]) : null;
+    if (it && S.itens.includes(it)) {
+      if (it.titulo !== titulo || (it.data || '').slice(0, 10) !== data) { atualizarItem(it, { titulo, data }); mudou++; }
+    } else {
+      const novo = criarItem(secAg.id, titulo, { data });
+      mapa[ev.id] = novo._k; novos++;
+    }
+  }
+  for (const [id, k] of Object.entries(mapa)) {
+    if (vistos.has(id)) continue;
+    const it = porK.get(k);
+    if (!it || !S.itens.includes(it)) { delete mapa[id]; continue; }
+    const dia = (it.data || '').slice(0, 10);
+    if (dia < hIso) { delete mapa[id]; continue; } // já passou: fica como está
+    // sumiu do Google (apagado ou mudou para depois dos 7 dias): sai daqui, a não ser que já esteja concluído
+    if (!res.falhas && !it.feito && dia <= fIso) { excluirItem(it); delete mapa[id]; tirados++; }
+  }
+  salvarMapaGoogle();
+  G.carregando = false; G.sincronizadoEm = new Date().toISOString();
+  const partes = [];
+  if (novos) partes.push(plural(novos, 'novo', 'novos'));
+  if (mudou) partes.push(plural(mudou, 'atualizado', 'atualizados'));
+  if (tirados) partes.push(plural(tirados, 'removido', 'removidos'));
+  toast(partes.length ? `Agenda sincronizada: ${partes.join(', ')}.` : 'A agenda já estava em dia com o Google.', 'event_available', 5000);
+  if (res.falhas) setTimeout(() => toast(`${plural(res.falhas, 'agenda do Google não carregou', 'agendas do Google não carregaram')}. Nada foi removido.`, 'error', 7000), 5200);
   desenhar();
 }
+
+function salvarMapaGoogle() {
+  salvarMeta(G_MAPA, () => {
+    const o = {};
+    for (const [id, k] of Object.entries(S.gmapa)) { const it = porK.get(k); if (it && it.id > 0) o[id] = it.id; }
+    return JSON.stringify(o);
+  });
+}
+
 // data só (dia inteiro) vira meia-noite local; data com hora usa o fuso que vem do Google
 function paraInstante(ev) { return ev.diaInteiro ? (paraData(ev.inicio) || new Date(0)).getTime() : new Date(ev.inicio).getTime(); }
 function diaDoEvento(ev) { const d = ev.diaInteiro ? paraData(ev.inicio) : new Date(ev.inicio); return new Date(d.getFullYear(), d.getMonth(), d.getDate()); }
 const hora = (s) => { const d = new Date(s); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
-
-function cartaoGoogle(h) {
-  if (!googleId() && !DEMO_ATIVO) return '';
-  const cab = (dir) => cabecalhoCard('Google Agenda', 'event_note', '#4285F4', dir || '', `Próximos ${G_DIAS} dias, só leitura`);
-  const temToken = G.token && G.expira > Date.now();
-  if (temToken && G.eventos == null && !G.carregando && !G.erro) setTimeout(buscarEventos, 0);
-  if (!temToken) {
-    setTimeout(prepararGoogle, 0);
-    const texto = googleLigado()
-      ? 'O acesso à agenda dura 1 hora. Toque para ver os eventos de novo.'
-      : 'Mostra aqui os seus eventos do Google, no mesmo visual do painel. Nada é guardado no banco.';
-    return `<section class="card card-google">${cab()}<div class="g-vazio"><p>${texto}</p>${G.erro ? `<p class="g-erro">${esc(G.erro)}</p>` : ''}${G.info && !G.cliente ? `<p class="g-info">${esc(G.info)}</p>` : ''}`
-      + `<button class="btn primary" data-act="g-conectar"${G.carregando ? ' disabled' : ''}>${mi('event_note')}${googleLigado() ? 'Atualizar agenda' : 'Conectar Google Agenda'}</button></div></section>`;
-  }
-  const dir = G.carregando ? '<span class="g-girando"><span class="spin"></span></span>' : `<button class="ib g-atu" data-act="g-atualizar" title="Atualizar" aria-label="Atualizar agenda">${mi('sync')}</button>`;
-  let corpo = '';
-  if (G.carregando && !G.eventos) corpo = '<div class="g-carregando"><div class="spin"></div></div>';
-  else if (G.erro) corpo = `<p class="g-erro">${esc(G.erro)}</p>`;
-  else if (!G.eventos || !G.eventos.length) corpo = vazio('Nenhum evento nos próximos dias', 'event_available');
-  else {
-    let diaAtual = '', n = 0;
-    for (const ev of G.eventos) {
-      let d = diaDoEvento(ev);
-      if (d < h) {
-        const fim = ev.fim ? (ev.diaInteiro ? paraData(ev.fim) : new Date(ev.fim)) : null;
-        if (!fim || fim <= h) continue;
-        d = h; // começou antes e ainda está acontecendo
-      }
-      n++;
-      const k = iso(d);
-      if (k !== diaAtual) {
-        diaAtual = k;
-        const rot = difDias(d, h) === 0 ? 'Hoje' : difDias(d, h) === 1 ? 'Amanhã' : `${DIAS[diaSemana(d)].split('-')[0]}`;
-        corpo += `<div class="g-dia"><b>${rot[0].toUpperCase() + rot.slice(1)}</b><span>${pad(d.getDate())}/${pad(d.getMonth() + 1)}</span></div>`;
-      }
-      corpo += `<div class="g-ev" style="--c:${esc(ev.cor)}"><span class="g-hora">${ev.diaInteiro ? 'Dia todo' : hora(ev.inicio)}</span><span class="g-barra"></span>`
-        + `<div class="g-tx"><div class="g-t">${esc(ev.titulo)}</div>${ev.agenda ? `<div class="g-ag">${esc(ev.agenda)}${ev.diaInteiro || !ev.fim ? '' : ` · até ${hora(ev.fim)}`}</div>` : ''}</div></div>`;
-    }
-    if (!n) corpo = vazio('Nenhum evento nos próximos dias', 'event_available');
-    if (G.aviso) corpo += `<p class="g-erro">${esc(G.aviso)}</p>`;
-  }
-  return `<section class="card card-google">${cab(dir)}${corpo}<button class="link-btn g-sair" data-act="g-desconectar">${mi('link_off')}Desconectar</button></section>`;
-}
 
 // ------------------------------------------------------------------ moldura (barra lateral, topo do celular)
 function navBtn(pag, icone, rotulo, cor, cont) {
@@ -818,8 +928,9 @@ function desenharNav(info) {
     n += navBtn(String(s.id), info[s.id].icone, s.nome, info[s.id].cor, s.tipo === 'ideias' ? t : `${f}/${t}`);
     p += navBtn(String(s.id), info[s.id].icone, rotuloCurto(s.nome));
   }
-  n += `<div class="nav-sep"></div>` + navBtn('secoes', 'tune', 'Gerenciar seções');
-  p += navBtn('secoes', 'tune', 'Gerenciar');
+  const nSem = concluidosPorBloco(hoje()).semanaTotal;
+  n += `<div class="nav-sep"></div>` + navBtn('concluidos', 'task_alt', 'Concluídos', null, nSem || null) + navBtn('secoes', 'tune', 'Gerenciar seções');
+  p += navBtn('concluidos', 'task_alt', 'Concluídos') + navBtn('secoes', 'tune', 'Gerenciar');
   const nav = document.getElementById('nav'), pil = document.getElementById('pilulas');
   nav.innerHTML = n;
   pil.innerHTML = p;
@@ -837,7 +948,7 @@ function desenhar() {
   const info = infoSecoes();
   const h = hoje();
   const ids = new Set(S.secoes.map((s) => String(s.id)));
-  if (!ids.has(S.pagina) && S.pagina !== 'visao' && S.pagina !== 'secoes') S.pagina = 'visao';
+  if (!ids.has(S.pagina) && S.pagina !== 'visao' && S.pagina !== 'secoes' && S.pagina !== 'concluidos') S.pagina = 'visao';
   desenharNav(info);
   // guarda o campo em uso (adicionar rápido) para continuar digitando depois de desenhar
   const ativo = document.activeElement;
@@ -850,6 +961,7 @@ function desenhar() {
   if (S.busca.trim()) html = paginaBusca(S.busca, info, h, S.ocultar);
   else if (S.pagina === 'visao') html = paginaInicio(info, h, S.ocultar);
   else if (S.pagina === 'secoes') html = paginaGerenciar(info);
+  else if (S.pagina === 'concluidos') html = paginaConcluidos(info, h);
   else html = paginaSecao(secao(+S.pagina), info, h, S.ocultar);
   main.innerHTML = html;
   main.querySelectorAll('[data-qa]').forEach((e) => {
@@ -861,7 +973,7 @@ function desenhar() {
   document.getElementById('ocultar').checked = S.ocultar;
   document.querySelectorAll('.seg [data-tema]').forEach((b) => b.setAttribute('aria-checked', b.dataset.tema === S.tema ? 'true' : 'false'));
   document.getElementById('btn-tema').innerHTML = mi(S.tema === 'claro' ? 'dark_mode' : 'light_mode');
-  const tit = S.busca.trim() ? 'Busca' : S.pagina === 'visao' ? 'Painel' : S.pagina === 'secoes' ? 'Seções' : rotuloCurto((secao(+S.pagina) || {}).nome || 'Painel');
+  const tit = S.busca.trim() ? 'Busca' : S.pagina === 'visao' ? 'Painel' : S.pagina === 'secoes' ? 'Seções' : S.pagina === 'concluidos' ? 'Concluídos' : rotuloCurto((secao(+S.pagina) || {}).nome || 'Painel');
   document.querySelector('.topo-t').textContent = tit;
   document.title = tit === 'Painel' ? 'Painel' : `${tit} · Painel`;
   marcarSalvando();
@@ -875,8 +987,6 @@ function lerRota() {
 window.addEventListener('hashchange', () => {
   lerRota();
   recemMarcados.clear();
-  const sAg = secao(+S.pagina);
-  if (sAg && sAg.tipo === 'agenda' && G.token && G.expira > Date.now() && !G.carregando && Date.now() - G.buscadoEm > 300000) setTimeout(buscarEventos, 0);
   S.busca = '';
   const b = document.getElementById('busca');
   if (b) b.value = '';
@@ -1008,7 +1118,18 @@ function dialogoItem(o) {
   const travado = !!pai;
   const campoSecao = `<label class="campo"><span>Seção</span><select name="secao"${travado ? ' disabled' : ''}>${opcoesSecao(secId)}</select></label>`;
   const campoGrupo = `<label class="campo"><span>Grupo</span><select name="grupo"${travado ? ' disabled' : ''}>${opcoesGrupo(secId, sub)}</select></label>`;
-  const detalhes = `${novoSimples ? '' : `<div class="duas">${campoSecao}${campoGrupo}</div>`}${novoSimples ? campoGrupo : ''}
+  // "Dentro de": pendurar o item em outro da mesma seção, ou tirar de dentro (um nível só)
+  let campoDentro = '';
+  if (it) {
+    const temFilhos = filhosDe(it).length > 0;
+    const cands = S.itens.filter((x) => x !== it && !x.paiK && !x.feito && x.secao_id === it.secao_id).sort(porOrdem);
+    const grupos = new Set(cands.map((x) => x.subsecao || ''));
+    const op = (x) => `<option value="${x._k}"${it.paiK === x._k ? ' selected' : ''}>${esc((grupos.size > 1 ? (x.subsecao || 'Geral') + ' · ' : '') + x.titulo.slice(0, 70))}</option>`;
+    if (it.paiK && !cands.includes(porK.get(it.paiK))) cands.unshift(porK.get(it.paiK));
+    campoDentro = `<label class="campo"><span>Dentro de</span><select name="dentro"${temFilhos ? ' disabled' : ''}><option value="">— Nenhum (item principal) —</option>${cands.map(op).join('')}</select>`
+      + (temFilhos ? `<small class="campo-dica">Este item já tem subtópicos, então fica como principal.</small>` : '') + `</label>`;
+  }
+  const detalhes = `${novoSimples ? '' : `<div class="duas">${campoSecao}${campoGrupo}</div>`}${novoSimples ? campoGrupo : ''}${campoDentro}
     <label class="campo novo-grupo" hidden><span>Nome do novo grupo</span><input type="text" name="novogrupo" placeholder="Ex.: Viagem de férias"></label>
     <div class="duas">
       <div class="campo"><label class="toggle"><input type="checkbox" name="temdata"${dataAtual ? ' checked' : ''}><span class="tg"></span>Tem data</label>
@@ -1059,7 +1180,10 @@ function dialogoItem(o) {
       const b = e.target.closest('[data-r]');
       if (!b) return;
       const r = b.dataset.r;
-      if (r === 'feito') { marcarFeito(it, !it.feito); fecharDialogo(); toast(it.feito ? 'Concluído. Boa!' : 'Reaberto.', it.feito ? 'check_circle' : 'undo'); }
+      if (r === 'feito') {
+        const desfazer = alternarFeito(it, !it.feito); fecharDialogo();
+        toast(it.feito ? 'Concluído. Boa!' : 'Reaberto.', it.feito ? 'check_circle' : 'undo', 4000, { rotulo: 'Desfazer', fn: () => { desfazer(); desenhar(); } });
+      }
       else if (r === 'foco') {
         const no = S.foco.includes(it._k);
         S.foco = no ? S.foco.filter((k) => k !== it._k) : S.foco.concat(it._k);
@@ -1104,6 +1228,21 @@ function dialogoItem(o) {
       const rep = f.elements.rep.checked ? 1 : 0;
       if (it) {
         const campos = { titulo: t, notas, data: dataStr, repete_semanal: rep };
+        const selD = f.elements.dentro;
+        const novoPai = selD && !selD.disabled && selD.value ? porK.get(+selD.value) : null;
+        const paiAntes = it.paiK ? porK.get(it.paiK) : null;
+        if (selD && !selD.disabled && (novoPai || null) !== (paiAntes || null)) {
+          if (novoPai) {
+            Object.assign(campos, { paiK: novoPai._k, secao_id: novoPai.secao_id, subsecao: novoPai.subsecao, ordem: Math.max(0, ...filhosDe(novoPai).map((x) => x.ordem || 0)) + 1 });
+            if (novoPai.feito && !it.feito) atualizarItem(novoPai, { feito: 0, feito_em: null });
+          } else Object.assign(campos, { paiK: null, secao_id: it.secao_id, subsecao: it.subsecao, ordem: proximaOrdem(it.secao_id, it.subsecao) });
+          Object.assign(it, { paiK: campos.paiK });
+          atualizarItem(it, campos);
+          if (novoPai && S.foco.includes(it._k)) { S.foco = S.foco.filter((k) => k !== it._k); focoSalvar(); }
+          limparFoco();
+          toast(novoPai ? `Agora dentro de: ${novoPai.titulo.slice(0, 40)}` : 'Agora é um item principal.', 'subdirectory_arrow_right');
+          fecharDialogo(); desenhar(); return;
+        }
         if (!it.paiK) {
           const mudou = sec !== it.secao_id || subFinal !== it.subsecao;
           Object.assign(campos, { secao_id: sec, subsecao: subFinal });
@@ -1115,6 +1254,7 @@ function dialogoItem(o) {
         toast('Alterações salvas.');
       } else {
         criarItem(sec, t, { subsecao: subFinal, data: dataStr, notas, repete_semanal: rep, paiK: pai ? pai._k : null });
+        if (pai && pai.feito) atualizarItem(pai, { feito: 0, feito_em: null }); // tem algo novo a fazer
         toast(pai ? 'Subtópico adicionado.' : 'Item adicionado.', 'add_task');
       }
       fecharDialogo();
@@ -1271,7 +1411,7 @@ function ligarEventos() {
       }
       return;
     }
-    const b = e.target.closest('[data-act], [data-tema]');
+    const b = e.target.closest('[data-act], button[data-tema]'); // o <html> também tem data-tema: não pode contar como clique
     if (!b) return;
     if (b.dataset.tema && !b.dataset.act) { trocarTema(b.dataset.tema); return; }
     const act = b.dataset.act;
@@ -1279,18 +1419,20 @@ function ligarEventos() {
     const it = row ? porK.get(+row.dataset.k) : null;
     if (act === 'editar' && e.target.closest('a, button:not([data-act])')) return;
     switch (act) {
-      case 'check':
-        marcarFeito(it, !it.feito);
+      case 'check': {
+        const desfazer = alternarFeito(it, !it.feito);
         if (it.feito) {
           acabouDeMarcar = it._k;
           recemMarcados.add(it._k);
           try { if (navigator.vibrate) navigator.vibrate(8); } catch (er) { /* sem vibração */ }
-          toast('Concluído. Boa!', 'check_circle', 4000, { rotulo: 'Desfazer', fn: () => { if (S.itens.includes(it) && it.feito) { marcarFeito(it, false); desenhar(); } } });
+          const nf = desfazer.filhos;
+          toast(nf ? `Concluído, com ${plural(nf, 'subtópico', 'subtópicos')}. Boa!` : 'Concluído. Boa!', 'check_circle', 4000, { rotulo: 'Desfazer', fn: () => { desfazer(); desenhar(); } });
         }
         // na seção, o item concluído desce para a lista de concluídos depois da animação
         if (it.feito && /^\d+$/.test(S.pagina) && !S.busca.trim()) { clearTimeout(timerRecolher); timerRecolher = setTimeout(() => { recemMarcados.clear(); if (!dlg().open) desenhar(); }, 900); }
         else recemMarcados.clear();
         desenhar(); break;
+      }
       case 'editar': if (it) dialogoItem({ it }); break;
       case 'sub': dialogoItem({ pai: it }); break;
       case 'subir': case 'descer': if (moverItem(it, act === 'subir' ? -1 : 1)) desenhar(); break;
@@ -1302,9 +1444,7 @@ function ligarEventos() {
       case 'excluir-secao': dialogoExcluirSecao(+b.dataset.sec); break;
       case 'sec-subir': case 'sec-descer': moverSecao(+b.closest('[data-sec]').dataset.sec, act === 'sec-subir' ? -1 : 1); desenhar(); break;
       case 'tema': trocarTema(S.tema === 'claro' ? 'escuro' : 'claro'); break;
-      case 'g-conectar': conectarGoogle(); break;
-      case 'g-atualizar': buscarEventos(); break;
-      case 'g-desconectar': desconectarGoogle(); break;
+      case 'g-sync': tocarSync(); break;
       case 'abrir-lateral': abrirLateral(); break;
       case 'fechar-lateral': fecharLateral(); break;
       case 'sair': sair(); break;
@@ -1314,6 +1454,7 @@ function ligarEventos() {
 
   app.addEventListener('toggle', (e) => {
     const d = e.target;
+    if (d.classList && d.classList.contains('cbloco')) { if (d.open) S.blocos.add(d.dataset.bloco); else S.blocos.delete(d.dataset.bloco); return; }
     if (!d.classList || !d.classList.contains('feitos')) return;
     if (d.open) S.abertos.add(d.dataset.grupo); else S.abertos.delete(d.dataset.grupo);
   }, true);
@@ -1322,8 +1463,9 @@ function ligarEventos() {
     const inp = e.target.closest('[data-qa]');
     if (!inp || e.key !== 'Enter' || e.isComposing) return;
     e.preventDefault();
-    const [t, d] = extrairData(inp.value, hoje());
+    let [t, d] = extrairData(inp.value, hoje());
     if (!t) return;
+    if (!d && inp.dataset.hoje) d = hoje(); // na Agenda do Início, sem data no texto vale hoje
     const sub = inp.dataset.sub || null;
     criarItem(+inp.dataset.sec, t, { subsecao: sub, data: d ? iso(d) : null });
     inp.value = '';

@@ -179,10 +179,10 @@
   function eventosGoogle() {
     const em = (dias, h, m) => { const x = new Date(); x.setDate(x.getDate() + dias); x.setHours(h, m, 0, 0); return x.toISOString(); };
     return [
-      { titulo: 'Reunião da equipe', inicio: em(0, 9, 0), fim: em(0, 10, 0), diaInteiro: false, agenda: 'Trabalho', cor: '#039BE5' },
-      { titulo: 'Aula de violão', inicio: em(1, 19, 0), fim: em(1, 20, 30), diaInteiro: false, agenda: 'Estudos', cor: '#8E24AA' },
-      { titulo: 'Feriado', inicio: dataRel(3), fim: dataRel(4), diaInteiro: true, agenda: 'Feriados no Brasil', cor: '#0B8043' },
-      { titulo: 'Almoço com a família', inicio: em(5, 12, 30), fim: em(5, 14, 0), diaInteiro: false, agenda: 'Pessoal', cor: '#F4511E' },
+      { id: 'demo|1', titulo: 'Reunião da equipe', inicio: em(0, 9, 0), fim: em(0, 10, 0), diaInteiro: false, agenda: 'Trabalho', cor: '#039BE5' },
+      { id: 'demo|2', titulo: 'Aula de violão', inicio: em(1, 19, 0), fim: em(1, 20, 30), diaInteiro: false, agenda: 'Estudos', cor: '#8E24AA' },
+      { id: 'demo|3', titulo: 'Feriado', inicio: dataRel(3), fim: dataRel(4), diaInteiro: true, agenda: 'Feriados no Brasil', cor: '#0B8043' },
+      { id: 'demo|4', titulo: 'Almoço com a família', inicio: em(5, 12, 30), fim: em(5, 14, 0), diaInteiro: false, agenda: 'Pessoal', cor: '#F4511E' },
     ];
   }
   window.PainelDemo = { cliente, base, vitrine, eventosGoogle };

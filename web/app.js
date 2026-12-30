@@ -1324,7 +1324,6 @@ function dialogoItem(o) {
   const pai = it ? (it.paiK ? porK.get(it.paiK) : null) : (o.pai || null);
   let secId = it ? it.secao_id : pai ? pai.secao_id : (o.secaoId && secao(o.secaoId) ? o.secaoId : S.secoes[0].id);
   const sub = it ? it.subsecao : pai ? pai.subsecao : (o.subsecao || null);
-  const novoSimples = !it && !pai;
   const h = hoje();
   const rapidas = it ? (() => {
     const tipo = (secao(it.secao_id) || {}).tipo;
@@ -1348,7 +1347,7 @@ function dialogoItem(o) {
     + `<select name="ano" aria-label="Ano">${anos.map((a) => `<option${a === mesBase.getFullYear() ? ' selected' : ''}>${a}</option>`).join('')}</select></div>`;
   const repPadrao = it ? !!it.repete_semanal : ((secao(secId) || {}).tipo === 'rotina');
   const travado = !!pai;
-  const campoSecao = `<label class="campo"><span>Seção</span><select name="secao"${travado ? ' disabled' : ''}>${opcoesSecao(secId)}</select></label>`;
+  const campoSecao = `<label class="campo"><span>Seção<i class="obg" aria-hidden="true"></i><span class="sr-only">(obrigatório)</span></span><select name="secao"${travado ? ' disabled' : ''}>${opcoesSecao(secId)}</select></label>`;
   const campoGrupo = `<label class="campo"><span>Grupo</span><select name="grupo"${travado ? ' disabled' : ''}>${opcoesGrupo(secId, sub)}</select></label>`;
   // "Dentro de": pendurar o item em outro da mesma seção, ou tirar de dentro (um nível só)
   let campoDentro = '';
@@ -1364,19 +1363,20 @@ function dialogoItem(o) {
   const listaEtq = todasEtiquetas();
   const campoEtq = S.colEtq ? `<label class="campo"><span>Etiqueta</span><input type="text" name="etiqueta" value="${esc(it ? it.etiqueta || '' : '')}" list="lista-etq" placeholder="${listaEtq.length ? 'Escolha ou escreva uma nova' : 'Ex.: EDP, UNIP, Saúde'}" autocomplete="off" enterkeyhint="done">`
     + `<datalist id="lista-etq">${listaEtq.map((e) => `<option value="${esc(e.nome)}"></option>`).join('')}</datalist></label>` : '';
-  const detalhes = `${novoSimples ? '' : `<div class="duas">${campoSecao}${campoGrupo}</div>`}${novoSimples ? campoGrupo : ''}${campoEtq}${campoDentro}
+  // versão "tudo aberto": todos os campos à vista, na ordem do protótipo aprovado
+  const tipoIni = dataAtual ? 'dia' : mesAtual ? 'mes' : 'sem';
+  const detalhes = `<div class="duas">${campoSecao}${campoGrupo}</div>
     <label class="campo novo-grupo" hidden><span>Nome do novo grupo</span><input type="text" name="novogrupo" placeholder="Ex.: Viagem de férias"></label>
-    <div class="duas">
-      <div class="campo"><label class="toggle"><input type="checkbox" name="temdata"${dataAtual || mesAtual ? ' checked' : ''}><span class="tg"></span>Tem data</label>
-        <div class="seg seg-data" role="radiogroup" aria-label="Tipo de data"${dataAtual || mesAtual ? '' : ' hidden'}><button type="button" role="radio" data-td="dia" aria-checked="${mesAtual ? 'false' : 'true'}">Dia</button><button type="button" role="radio" data-td="mes" aria-checked="${mesAtual ? 'true' : 'false'}">Só o mês</button></div>
-        <div class="datas-rap"${mesAtual ? ' hidden' : ''}><button type="button" class="mini" data-d="0">Hoje</button><button type="button" class="mini" data-d="1">Amanhã</button><button type="button" class="mini" data-d="seg">Segunda</button>${it ? '<button type="button" class="mini" data-d="nenhuma">Sem data</button>' : ''}</div>
-        <input type="date" name="data" value="${iso(dataAtual || h)}"${dataAtual ? '' : ' hidden'}>${campoMes}</div>
-      <div class="campo"><label class="toggle" title="Volta a ficar pendente toda Segunda-feira."><input type="checkbox" name="rep"${repPadrao ? ' checked' : ''}><span class="tg"></span>Repete toda semana</label></div>
-    </div>
+    ${campoEtq}${campoDentro}
+    <div class="campo campo-data"><span id="rot-data">Data</span><input type="checkbox" name="temdata" hidden${dataAtual || mesAtual ? ' checked' : ''}>
+      <div class="seg seg-data" role="radiogroup" aria-labelledby="rot-data">${[['sem', 'Sem data'], ['dia', 'Dia'], ['mes', 'Só o mês']].map(([k, r]) => `<button type="button" role="radio" data-td="${k}" aria-checked="${k === tipoIni ? 'true' : 'false'}">${r}</button>`).join('')}</div>
+      <div class="datas-rap"${dataAtual ? '' : ' hidden'}><button type="button" class="mini" data-d="0">Hoje</button><button type="button" class="mini" data-d="1">Amanhã</button><button type="button" class="mini" data-d="seg">Segunda</button></div>
+      <input type="date" name="data" aria-labelledby="rot-data" value="${iso(dataAtual || h)}"${dataAtual ? '' : ' hidden'}>${campoMes}</div>
+    <label class="toggle" title="Volta a ficar pendente toda Segunda-feira."><input type="checkbox" name="rep"${repPadrao ? ' checked' : ''}><span class="tg"></span>Repete toda semana</label>
     <label class="campo"><span>Notas</span><textarea name="notas" rows="3" placeholder="Detalhes, links, próximos passos…">${esc(it ? it.notas || '' : '')}</textarea></label>`;
   const corpo = `${rapidas}${ctx}
-    <label class="campo"><span>Título</span><input type="text" name="titulo" value="${esc(it ? it.titulo : '')}" placeholder="O que precisa ser feito?" autocomplete="off" enterkeyhint="done"${it ? ' data-foco-pc' : ' autofocus'}></label>
-    ${novoSimples ? campoSecao + `<details class="det"><summary>${mi('tune')}Data, grupo e notas</summary><div class="det-c">${detalhes}</div></details>` : detalhes}
+    <label class="campo"><span>Título<i class="obg" aria-hidden="true"></i><span class="sr-only">(obrigatório)</span></span><input type="text" name="titulo" value="${esc(it ? it.titulo : '')}" placeholder="O que precisa ser feito?" autocomplete="off" enterkeyhint="done"${it ? ' data-foco-pc' : ' autofocus'}></label>
+    ${detalhes}
     <div class="erro" hidden></div>
     <div class="confirma" hidden></div>
     <div class="dlg-foot">${it ? `<button type="button" class="btn perigo-t" data-r="excluir">${mi('delete')}Excluir</button>` : '<div class="dlg-hint">Dica: escreva a data no fim, como <kbd>Sexta</kbd> ou <kbd>Janeiro</kbd>, e a etiqueta com #, como <kbd>#EDP</kbd>.</div>'}
@@ -1395,7 +1395,6 @@ function dialogoItem(o) {
     selGrp.addEventListener('change', () => { ng.hidden = selGrp.value !== NOVO_GRUPO; if (!ng.hidden) f.elements.novogrupo.focus(); });
     const marcarDataRap = () => {
       f.querySelectorAll('.datas-rap .mini').forEach((b) => {
-        if (b.dataset.d === 'nenhuma') { b.hidden = !f.elements.temdata.checked; return; }
         const d = b.dataset.d === 'seg' ? proximaSegunda(h) : somaDias(h, +b.dataset.d);
         b.classList.toggle('on', f.elements.temdata.checked && modoData === 'dia' && f.elements.data.value === iso(d));
       });
@@ -1404,23 +1403,31 @@ function dialogoItem(o) {
     const segData = f.querySelector('.seg-data'), boxMes = f.querySelector('.mes-ano'), rapD = f.querySelector('.datas-rap');
     const mostrarData = () => {
       const tem = f.elements.temdata.checked;
-      segData.hidden = !tem;
       f.elements.data.hidden = !tem || modoData !== 'dia';
       boxMes.hidden = !tem || modoData !== 'mes';
-      if (rapD) rapD.hidden = modoData !== 'dia';
-      segData.querySelectorAll('[data-td]').forEach((b) => b.setAttribute('aria-checked', b.dataset.td === modoData ? 'true' : 'false'));
+      if (rapD) rapD.hidden = !tem || modoData !== 'dia';
+      const atual = tem ? modoData : 'sem';
+      segData.querySelectorAll('[data-td]').forEach((b) => b.setAttribute('aria-checked', b.dataset.td === atual ? 'true' : 'false'));
     };
     segData.addEventListener('click', (e) => {
       const b = e.target.closest('[data-td]');
       if (!b) return;
-      if (b.dataset.td === 'mes' && modoData !== 'mes') {
+      if (b.dataset.td === 'sem') { f.elements.temdata.checked = false; mostrarData(); marcarDataRap(); return; }
+      const sincMes = () => {
         const d = paraData(f.elements.data.value);
-        if (d) {
-          const a = String(d.getFullYear());
-          if (![...f.elements.ano.options].some((o) => o.value === a)) f.elements.ano.add(new Option(a, a));
-          f.elements.mes.value = String(d.getMonth() + 1); f.elements.ano.value = a;
-        }
-      } else if (b.dataset.td === 'dia' && modoData !== 'dia') {
+        if (!d) return;
+        const a = String(d.getFullYear());
+        if (![...f.elements.ano.options].some((o) => o.value === a)) f.elements.ano.add(new Option(a, a));
+        f.elements.mes.value = String(d.getMonth() + 1); f.elements.ano.value = a;
+      };
+      if (!f.elements.temdata.checked) {
+        // estava sem data: volta ao último dia escolhido (ou hoje, num item novo); o mês acompanha esse dia
+        f.elements.temdata.checked = true;
+        if (b.dataset.td === 'mes' && modoData !== 'mes') sincMes();
+        modoData = b.dataset.td; mostrarData(); marcarDataRap(); return;
+      }
+      if (b.dataset.td === 'mes' && modoData !== 'mes') sincMes();
+      else if (b.dataset.td === 'dia' && modoData !== 'dia') {
         // vindo do mês: o dia começa no mês escolhido (hoje, se for este mês; senão, dia 1)
         const m1 = new Date(+f.elements.ano.value, +f.elements.mes.value - 1, 1);
         f.elements.data.value = isoMes(m1) === isoMes(h) ? iso(h) : iso(m1);
@@ -1432,12 +1439,11 @@ function dialogoItem(o) {
     if (f.querySelector('.datas-rap')) f.querySelector('.datas-rap').addEventListener('click', (e) => {
       const b = e.target.closest('.mini');
       if (!b) return;
-      if (b.dataset.d === 'nenhuma') { f.elements.temdata.checked = false; mostrarData(); marcarDataRap(); return; }
       const d = b.dataset.d === 'seg' ? proximaSegunda(h) : somaDias(h, +b.dataset.d);
       f.elements.temdata.checked = true; modoData = 'dia'; f.elements.data.value = iso(d); mostrarData();
       marcarDataRap();
     });
-    marcarDataRap();
+    mostrarData(); marcarDataRap();
 
     f.addEventListener('click', (e) => {
       const b = e.target.closest('[data-r]');

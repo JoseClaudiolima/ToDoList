@@ -771,3 +771,6 @@ button.erow:focus-visible { outline: 2px solid var(--accent); outline-offset: 2p
 .paleta input:checked ~ small { color: var(--text); font-weight: 600; }
 .paleta input:focus-visible ~ .borda { outline: 2px solid var(--accent); outline-offset: 2px; }
 @media (max-width: 768px) { .paletas { grid-template-columns: repeat(3, minmax(0, 1fr)); } .paleta { padding: 12px 4px 10px; } }
+
+/* Próximos 180 dias: a parte de semestre e ano fica separada dos meses */
+.card-180 .g-fim { margin-top: 8px; border-top: 1px solid var(--border); }

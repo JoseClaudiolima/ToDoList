@@ -835,7 +835,9 @@ function paginaInicio(info, h, ocultar) {
 
   // o que foi posto em Ativos agora continua na Agenda, com um destaque (só os itens da própria seção Ativos e da Rotina ficam fora)
   html += cartaoAgendaInicio(info, h, ativos.concat(rotina), nomeSec);
-  html += cartao30Dias(info, h, todosAtivos.concat(ativosTodos, rotina), nomeSec, ocultar);
+  const fora = todosAtivos.concat(ativosTodos, rotina);
+  html += cartao30Dias(info, h, fora, nomeSec, ocultar);
+  html += cartao180Dias(info, h, fora.concat(itens30Dias(h, fora)), nomeSec, ocultar);
   html += `</div>`;
   return html;
 }
@@ -856,6 +858,54 @@ function itens30Dias(h, fora) {
     if (pp && isoMes(h) === isoMes(new Date(pp.fim.getFullYear(), pp.fim.getMonth() - 1, 1))) out.push(it);
   }
   return out.sort(porDataHora);
+}
+/** Do 31º ao 180º dia, sem repetir o que já está nos blocos de cima.
+ *  Com dia: do 31º ao 180º dia. Só o mês: os meses que começam nessa janela, depois do mês que vem.
+ *  Semestre e Ano: quando o último mês deles começa nessa janela (o último mês em si já fica no bloco de 30 dias). */
+function itens180Dias(h, fora) {
+  const lim30 = iso(somaDias(h, 30)), lim180 = iso(somaDias(h, 180));
+  const mesQV = isoMes(new Date(h.getFullYear(), h.getMonth() + 1, 1));
+  const ultimo = isoMes(somaDias(h, 180));
+  const out = [];
+  for (const it of S.itens) {
+    if ((it.feito && !recemMarcados.has(it._k)) || fora.includes(it)) continue;
+    const d = paraData(it.data);
+    if (d) { const k = it.data.slice(0, 10); if (k > lim30 && k <= lim180) out.push(it); continue; }
+    const m = paraMes(it.data);
+    if (m) { const k = isoMes(m); if (k > mesQV && k <= ultimo) out.push(it); continue; }
+    const pp = paraPeriodo(it.data);
+    if (pp) { const k = isoMes(new Date(pp.fim.getFullYear(), pp.fim.getMonth() - 1, 1)); if (k > isoMes(h) && k <= ultimo) out.push(it); }
+  }
+  return out.sort(porDataHora);
+}
+function cartao180Dias(info, h, fora, nomeSec, ocultar) {
+  const todos = itens180Dias(h, fora);
+  const vis = todos.filter((i) => !(ocultar && i.feito));
+  const linha = (it) => linhaHTML(it, h, { mover: false, sub: false, info: info[it.secao_id], nomeSecao: nomeSec(it), mostrarPai: true });
+  const ini = somaDias(h, 31), fim = somaDias(h, 180), pend = todos.filter((i) => !i.feito).length;
+  const faixa = `${pad(ini.getDate())}/${pad(ini.getMonth() + 1)} a ${pad(fim.getDate())}/${pad(fim.getMonth() + 1)}/${fim.getFullYear()}`;
+  let html = `<section class="card card-30 card-180${classeDobra('i:180d')}">` + cabecalhoCard('Próximos 180 dias', 'event_upcoming', '#6366F1',
+    pend ? `<span class="count">${pend}</span>` : '', `De ${faixa}`, 'i:180d');
+  if (!vis.length) return html + vazio(`Nada marcado de ${faixa}`, 'event_available', 'Prazos dos meses seguintes e de fim de semestre ou ano aparecem aqui.') + `</section>`;
+  // mês a mês: primeiro o que é do mês todo (sem dia), depois os dias em ordem
+  const meses = new Map(), periodos = [];
+  for (const it of vis) {
+    if (paraPeriodo(it.data)) { periodos.push(it); continue; }
+    const k = it.data.slice(0, 7);
+    if (!meses.has(k)) meses.set(k, []);
+    meses.get(k).push(it);
+  }
+  for (const k of [...meses.keys()].sort()) {
+    const m = paraMes(k);
+    const lst = meses.get(k).sort((a, b) => (paraData(a.data) ? 1 : 0) - (paraData(b.data) ? 1 : 0) || porDataHora(a, b));
+    html += `<div class="g-dia"><b>${MESES[m.getMonth()]}</b><span>${m.getFullYear()}</span></div>` + lst.map((it) => linha(it)).join('');
+  }
+  if (periodos.length) {
+    const ult = (it) => { const pp = paraPeriodo(it.data); return isoMes(new Date(pp.fim.getFullYear(), pp.fim.getMonth() - 1, 1)); };
+    periodos.sort((a, b) => (ult(a) < ult(b) ? -1 : ult(a) > ult(b) ? 1 : porDataHora(a, b)));
+    html += `<div class="g-dia g-fim"><b>Fim de semestre ou ano</b></div>` + periodos.map((it) => linha(it)).join('');
+  }
+  return html + `</section>`;
 }
 function cartao30Dias(info, h, fora, nomeSec, ocultar) {
   const todos = itens30Dias(h, fora);

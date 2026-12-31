@@ -93,6 +93,8 @@
       it(4, 'Ter 3 clientes pelo portfólio', { data: `${new Date().getFullYear() + 1}`, etiqueta: 'Trabalho' }),
       it(5, 'Ler 6 livros em inglês', { data: `${new Date().getFullYear()}`, etiqueta: 'Inglês' }),
       it(4, 'Revisar o orçamento do site', { data: dataRel(16) }),
+      it(5, 'Prova de proficiência', { data: dataRel(75), etiqueta: 'Inglês' }),
+      it(4, 'Renovar o domínio do site', { data: dataRel(140) }),
     ];
     itens.push(it(4, 'Rascunho do texto', { subsecao: 'Site', parent_id: 11, feito: 1, feito_em: T }));
     itens.push(it(4, 'Escolher a foto', { subsecao: 'Site', parent_id: 11 }));

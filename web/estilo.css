@@ -741,3 +741,9 @@ html[data-tema="escuro"] .p-ativo { color: var(--warn-text); }
   .srow.arrastando { opacity: .45; }
   @media (max-width: 768px) { .srow .alca { left: -8px; } }
 }
+
+/* Concluídos: total do ano no cartão do topo */
+.c-total { text-align: center; line-height: 1.1; flex: none; padding: 0 6px; }
+.c-total b { display: block; font-family: var(--serif); font-size: 34px; font-weight: 600; color: var(--verde-text); font-variant-numeric: tabular-nums; }
+.c-total small { display: block; font-size: 12px; color: var(--muted); margin-top: 3px; }
+@media (max-width: 768px) { .c-total b { font-size: 28px; } }

@@ -950,6 +950,13 @@ function concluidosPorBloco(h) {
   const recente = (x, y) => String(y.feito_em || '').localeCompare(String(x.feito_em || '')) || idOrdem(y) - idOrdem(x);
   for (const k of Object.keys(b)) b[k].sort(recente);
   b.semanaTotal = b.dia.length + b.semana.length;
+  // totais do mês e do ano inteiros (os blocos abaixo não repetem itens, então "Este ano" sozinho mostra só os meses anteriores)
+  b.mesTotal = 0; b.anoTotal = 0;
+  for (const it of S.itens) {
+    if (!it.feito) continue;
+    const d = String(it.feito_em || '').slice(0, 10);
+    if (d >= aIso && d <= hIso) { b.anoTotal++; if (d >= mIso) b.mesTotal++; }
+  }
   return b;
 }
 
@@ -969,7 +976,9 @@ function paginaConcluidos(info, h) {
   const cor = '#10B981';
   const seg = segundaDaSemana(h);
   let html = `<div class="pagina"><div class="sh sh-faixa" style="--c:${cor}"><div class="sh-l"><div class="sh-ic">${mi('task_alt')}</div><div><h1>Concluídos</h1><p>O que você já terminou</p>`
-    + `<div class="chips"><span class="pill p-neutral">${b.dia.length} hoje</span><span class="pill p-neutral">${b.semanaTotal} nesta semana</span></div></div></div></div>`;
+    + `<div class="chips"><span class="pill p-neutral">${b.dia.length} hoje</span><span class="pill p-neutral">${b.semanaTotal} nesta semana</span>`
+    + `<span class="pill p-neutral">${b.mesTotal} em ${MESES[h.getMonth()]}</span><span class="pill p-neutral">${b.anoTotal} em ${h.getFullYear()}</span></div></div></div>`
+    + `<div class="sh-r c-total"><b>${b.anoTotal}</b><small>no ano</small></div></div>`;
   const linha = (it) => {
     const inf = info[it.secao_id];
     const pai = it.paiK ? porK.get(it.paiK) : null;

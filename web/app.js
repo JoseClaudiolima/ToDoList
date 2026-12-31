@@ -215,6 +215,10 @@ const porK = new Map();
 
 const lerLocal = (k, padrao) => { try { const v = localStorage.getItem(k); return v == null ? padrao : v; } catch (e) { return padrao; } };
 const gravarLocal = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* sem armazenamento */ } };
+// cards fechados (Início e grupos das seções): lembra neste aparelho
+const fechados = new Set((() => { try { return JSON.parse(lerLocal('painel_fechados', '[]')); } catch (e) { return []; } })());
+const classeDobra = (chave) => (chave && fechados.has(chave) ? ' dobrado' : '');
+const botaoDobra = (chave, titulo) => `<button class="ib dobra-b" data-act="dobrar" data-dobra="${esc(chave)}" aria-expanded="${fechados.has(chave) ? 'false' : 'true'}" title="${fechados.has(chave) ? 'Abrir' : 'Fechar'}: ${esc(titulo)}">${mi('expand_more')}</button>`;
 
 function novoK(it) { it._k = proxK++; porK.set(it._k, it); return it; }
 const secao = (id) => S.secoes.find((s) => s.id === id);
@@ -454,6 +458,42 @@ function moverItem(it, direcao) {
   return true;
 }
 
+/** Irmãos de verdade: mesma seção, mesmo grupo e mesmo item principal. */
+function mesmoLugar(a, b) {
+  return a.secao_id === b.secao_id && (a.subsecao || '') === (b.subsecao || '') && (a.paiK || 0) === (b.paiK || 0);
+}
+/** Põe o item logo antes (ou depois) de outro irmão e renumera. A ordem é uma só: vale na seção e no Início. */
+function reordenar(it, alvo, depois) {
+  if (!alvo || alvo === it || !mesmoLugar(it, alvo)) return false;
+  const irmaos = S.itens.filter((i) => mesmoLugar(i, it) && i !== it).sort(porOrdem);
+  let pos = irmaos.indexOf(alvo) + (depois ? 1 : 0);
+  irmaos.splice(pos, 0, it);
+  let mudou = false;
+  irmaos.forEach((x, p) => { if (x.ordem !== p + 1) { x.ordem = p + 1; salvarItem(x, { ordem: x.ordem }); mudou = true; } });
+  return mudou;
+}
+/** Subir/Descer olhando o que está na tela, no mesmo bloco (seção, grupo ou bloco do Início). */
+function moverNoBloco(it, direcao, bloco) {
+  if (!bloco) return moverItem(it, direcao);
+  const vis = [...bloco.querySelectorAll('.row[data-k]')].map((r) => porK.get(+r.dataset.k)).filter((x) => x && mesmoLugar(x, it));
+  const i = vis.indexOf(it);
+  if (i < 0) return moverItem(it, direcao);
+  const alvo = vis[i + direcao];
+  return alvo ? reordenar(it, alvo, direcao > 0) : false;
+}
+let blocoDoDialogo = null;
+
+/** Liga ou desliga "Mostrar em Ativos agora" conforme o interruptor do diálogo. */
+function aplicarAtivo(f, it) {
+  const cb = f.elements.ativo;
+  if (!cb || it.paiK) return;
+  const pode = !['ativos', 'rotina'].includes((secao(it.secao_id) || {}).tipo) && !it.feito;
+  const quer = pode && cb.checked, esta = S.foco.includes(it._k);
+  if (quer === esta) return;
+  S.foco = quer ? S.foco.concat(it._k) : S.foco.filter((k) => k !== it._k);
+  focoSalvar(true);
+}
+
 function resetarRotinaSePreciso() {
   const seg = iso(segundaDaSemana(hoje()));
   const ultimo = metaGet('ultimo_reset_rotina');
@@ -520,6 +560,7 @@ function htmlItem(it, h, o) {
     if (fs.length) { const fe = fs.filter((x) => x.feito).length; partes.push(`<span class="pill${fe === fs.length ? ' p-ok' : ''}">${mi('subdirectory_arrow_right')}${fe} de ${plural(fs.length, 'subtópico', 'subtópicos')}</span>`); }
   }
   if (it.etiqueta) partes.push(pilulaEtq(it.etiqueta));
+  if (op.marcaAtivo && !feito && S.foco.includes(it._k)) partes.push(`<span class="pill p-ativo" title="Também aparece em Ativos agora, no Início">${mi('bolt')}Ativos agora</span>`);
   if (op.nomeSecao && op.info) partes.push(`<span class="pill p-sec" style="--c:${op.info.cor}"><b class="dot"></b>${esc(op.nomeSecao)}</span>`);
   const pai = op.mostrarPai && it.paiK ? porK.get(it.paiK) : null;
   if (pai) partes.push(`<span class="pill p-neutral">${mi('subdirectory_arrow_right')}${esc(pai.titulo.slice(0, 40))}${pai.titulo.length > 40 ? '…' : ''}</span>`);
@@ -536,10 +577,10 @@ function linhaHTML(it, h, o) {
   const mover = op.mover !== false, sub = op.sub !== false && !op.filho;
   const extra = (it._k === destaque ? ' novo' : '') + (it._k === acabouDeMarcar ? ' marcou' : '');
   return `<div class="row${op.filho ? ' filho' : ''}${extra}" data-k="${it._k}">`
+    + (mover ? `<span class="alca" data-alca aria-hidden="true" title="Arraste para mudar a ordem">${mi('drag_indicator')}</span>` : '')
     + `<button class="ck${it.feito ? ' on' : ''}" data-act="check" role="checkbox" aria-checked="${it.feito ? 'true' : 'false'}" aria-label="${it.feito ? 'Reabrir' : 'Concluir'}: ${esc(it.titulo)}">${ICONE_CHECK}</button>`
-    + htmlItem(it, h, { info: op.info, nomeSecao: op.nomeSecao, semData: op.semData, mostrarPai: op.mostrarPai, mostrarSemanal: !(op.info && op.info.tipo === 'rotina') })
+    + htmlItem(it, h, { info: op.info, nomeSecao: op.nomeSecao, semData: op.semData, mostrarPai: op.mostrarPai, mostrarSemanal: !(op.info && op.info.tipo === 'rotina'), marcaAtivo: op.marcaAtivo })
     + `<div class="acts">`
-    + (mover ? `<button class="ib so-pc" data-act="subir" title="Subir">${mi('keyboard_arrow_up')}</button><button class="ib so-pc" data-act="descer" title="Descer">${mi('keyboard_arrow_down')}</button>` : '')
     + (sub ? `<button class="ib so-pc" data-act="sub" title="Adicionar subtópico">${mi('subdirectory_arrow_right')}</button>` : '')
     + `<button class="ib" data-act="editar" title="Editar, mover ou excluir">${mi('more_horiz')}</button>`
     + `</div></div>`;
@@ -563,7 +604,7 @@ function listaHTML(itens, h, ocultar, o) {
   for (const it of topo) {
     if (ocultar && it.feito) continue;
     const inf = op.info ? op.info[it.secao_id] : null;
-    let bloco = linhaHTML(it, h, { mover: op.mover, info: inf, nomeSecao: op.nomes ? op.nomes[it.secao_id] : null });
+    let bloco = linhaHTML(it, h, { mover: op.mover, info: inf, nomeSecao: op.nomes ? op.nomes[it.secao_id] : null, marcaAtivo: op.marcaAtivo });
     for (const f of filhos.get(it._k) || []) {
       if (ocultar && f.feito) continue;
       bloco += linhaHTML(f, h, { filho: true, mover: op.mover, info: inf });
@@ -575,9 +616,9 @@ function listaHTML(itens, h, ocultar, o) {
   return [html, n, nf];
 }
 
-function cabecalhoCard(titulo, icone, cor, direita, sub) {
-  return `<div class="ch"><div class="ch-l"><span class="ch-ic" style="--c:${cor}">${mi(icone)}</span><div><div class="ch-t">${esc(titulo)}</div>`
-    + (sub ? `<div class="ch-s">${sub}</div>` : '') + `</div></div><div class="ch-r">${direita || ''}</div></div>`;
+function cabecalhoCard(titulo, icone, cor, direita, sub, dobra) {
+  return `<div class="ch"${dobra ? ` data-act="dobrar" data-dobra="${esc(dobra)}"` : ''}><div class="ch-l"><span class="ch-ic" style="--c:${cor}">${mi(icone)}</span><div><div class="ch-t">${esc(titulo)}</div>`
+    + (sub ? `<div class="ch-s">${sub}</div>` : '') + `</div></div><div class="ch-r">${direita || ''}${dobra ? botaoDobra(dobra, titulo) : ''}</div></div>`;
 }
 const vazio = (texto, icone, sub) => `<div class="empty">${mi(icone || 'check_circle')}<div><b>${esc(texto)}</b>${sub ? `<span>${sub}</span>` : ''}</div></div>`;
 const addRapido = (chave, secaoId, sub, placeholder, hojeSemData) =>
@@ -620,13 +661,23 @@ function paginaInicio(info, h, ocultar) {
   // Ativos agora
   const todosAtivos = ativos.concat(foco);
   const nAf = todosAtivos.filter((a) => a.feito).length;
-  html += `<section class="card">` + cabecalhoCard('Ativos agora', 'bolt', TIPOS.ativos.cor,
-    todosAtivos.length ? `<span class="count${nAf === todosAtivos.length ? ' c-ok' : ''}">${nAf} de ${todosAtivos.length}</span>` : '', 'O que está na sua mão esta semana');
+  html += `<section class="card${classeDobra('i:ativos')}">` + cabecalhoCard('Ativos agora', 'bolt', TIPOS.ativos.cor,
+    todosAtivos.length ? `<span class="count${nAf === todosAtivos.length ? ' c-ok' : ''}">${nAf} de ${todosAtivos.length}</span>` : '', 'O que está na sua mão esta semana', 'i:ativos');
   const vis = ativos.filter((a) => !(ocultar && a.feito));
   const visFoco = foco.filter((f) => !(ocultar && f.feito));
   if (vis.length || visFoco.length) {
-    for (const it of vis) html += linhaHTML(it, h, { mover: false, sub: false, info: info[it.secao_id] });
-    for (const it of visFoco) html += linhaHTML(it, h, { mover: false, sub: false, info: info[it.secao_id], nomeSecao: nomeSec(it) });
+    if (vis.length) html += `<div class="bloco-at">` + vis.map((it) => linhaHTML(it, h, { sub: false, info: info[it.secao_id] })).join('') + `</div>`;
+    // itens das outras seções: um bloco por seção, na ordem das seções; dentro, na ordem da própria seção
+    for (const sc of S.secoes) {
+      const doBloco = visFoco.filter((f) => f.secao_id === sc.id);
+      if (!doBloco.length) continue;
+      const grupos = [];
+      for (const x of S.itens.filter((i) => i.secao_id === sc.id && !i.paiK).sort(porOrdem)) if (!grupos.includes(x.subsecao || '')) grupos.push(x.subsecao || '');
+      doBloco.sort((a, b) => (grupos.indexOf(a.subsecao || '') - grupos.indexOf(b.subsecao || '')) || porOrdem(a, b));
+      const cor = (info[sc.id] || {}).cor || 'var(--accent)';
+      html += `<div class="bloco-at"><div class="bloco-t" style="--c:${cor}"><b class="dot"></b>${esc(rotuloCurto(sc.nome))}</div>`
+        + doBloco.map((it) => linhaHTML(it, h, { sub: false, info: info[it.secao_id] })).join('') + `</div>`;
+    }
   } else html += vazio('Nada ativo agora', 'bolt', 'Escolha o que vai ter a sua atenção nesta semana.');
   const estreito = window.matchMedia && window.matchMedia('(max-width: 480px)').matches;
   if (secAtivos) html += addRapido('ativos', secAtivos.id, null, estreito ? 'Adicionar ativo' : 'Adicionar ativo · ex.: ligar no dentista Sexta');
@@ -634,8 +685,8 @@ function paginaInicio(info, h, ocultar) {
 
   // Rotina
   const feitos = rotina.filter((r) => r.feito).length, total = rotina.length;
-  html += `<section class="card">` + cabecalhoCard('Rotina da semana', 'autorenew', TIPOS.rotina.cor,
-    `<span class="count${total && feitos === total ? ' c-ok' : ''}">${feitos} de ${total}</span>`, 'Recomeça sozinha toda Segunda');
+  html += `<section class="card${classeDobra('i:rotina')}">` + cabecalhoCard('Rotina da semana', 'autorenew', TIPOS.rotina.cor,
+    `<span class="count${total && feitos === total ? ' c-ok' : ''}">${feitos} de ${total}</span>`, 'Recomeça sozinha toda Segunda', 'i:rotina');
   const visR = rotina.filter((r) => !(ocultar && r.feito));
   if (visR.length) for (const it of visR) html += linhaHTML(it, h, { mover: false, sub: false, info: info[it.secao_id] });
   else if (rotina.length) html += vazio('Rotina da semana completa', 'celebration', `Ela recomeça na Segunda, ${dataCurta(somaDias(seg, 7))}.`);
@@ -692,7 +743,7 @@ function cartaoAgendaInicio(info, h, mostrados, nomeSec) {
   let pe = '';
   if (secAg) pe += addRapido('agenda-inicio', secAg.id, null, estreito ? 'Adicionar · ex.: dentista Sexta' : 'Adicionar à agenda · ex.: dentista Sexta (sem dia, fica para hoje)', true);
   if (secAg && temGoogle()) { setTimeout(prepararGoogle, 0); pe += botaoSync('link-btn'); }
-  return `<section class="card card-agenda">` + cabecalhoCard('Agenda', TIPOS.agenda.icone, TIPOS.agenda.cor, dir, sub) + corpo + pe + `</section>`;
+  return `<section class="card card-agenda${classeDobra('i:agenda')}">` + cabecalhoCard('Agenda', TIPOS.agenda.icone, TIPOS.agenda.cor, dir, sub, 'i:agenda') + corpo + pe + `</section>`;
 }
 
 function paginaSecao(sec, info, h, ocultar) {
@@ -726,12 +777,13 @@ function paginaSecao(sec, info, h, ocultar) {
   for (const [nomeG, lst] of grupos) {
     const topoG = lst.filter((i) => !i.paiK);
     const fg = topoG.filter((i) => i.feito).length;
-    html += `<section class="card${ideia ? ' card-ideia' : ''}">`;
+    const chG = `g:${sec.id}|${nomeG || ''}`;
+    html += `<section class="card${ideia ? ' card-ideia' : ''}${soUm ? '' : classeDobra(chG)}">`;
     if (!soUm) {
-      html += `<div class="gh"><div class="gh-t">${esc(nomeG || 'Geral')}</div>${ideia ? '' : `<span class="count">${fg}/${topoG.length}</span>`}</div>`
+      html += `<div class="gh" data-act="dobrar" data-dobra="${esc(chG)}"><div class="gh-t">${esc(nomeG || 'Geral')}</div><div class="gh-r">${ideia ? '' : `<span class="count">${fg}/${topoG.length}</span>`}${botaoDobra(chG, nomeG || 'Geral')}</div></div>`
         + (ideia || !topoG.length || !fg ? '' : barra(fg / topoG.length, inf.cor));
     }
-    const [lh, n, nf] = listaHTML(lst, h, ocultar, { info, recolher: `${sec.id}|${nomeG || ''}` });
+    const [lh, n, nf] = listaHTML(lst, h, ocultar, { info, recolher: `${sec.id}|${nomeG || ''}`, marcaAtivo: true });
     if (lst.length && n === 0) html += vazio('Tudo concluído aqui', 'task_alt', `${plural(nf || topoG.length, 'item está', 'itens estão')} em <a href="#/concluidos">Concluídos</a>.`);
     else if (!lst.length) html += vazio('Nada por aqui ainda', inf.icone, 'Escreva abaixo e tecle Enter para adicionar o primeiro item.');
     html += lh;
@@ -1238,7 +1290,7 @@ function aplicarTema(t) {
   document.documentElement.dataset.tema = S.tema;
   gravarLocal('painel_tema', S.tema);
   const meta = document.getElementById('cor-tema');
-  if (meta) meta.setAttribute('content', S.tema === 'escuro' ? '#1A1714' : '#F6F1E8');
+  if (meta) meta.setAttribute('content', S.tema === 'escuro' ? '#1A1714' : '#F8F5EF');
 }
 
 // ------------------------------------------------------------------ avisos (toast)
@@ -1343,7 +1395,7 @@ function dialogoItem(o) {
       + `<button type="button" class="chip-b ok" data-r="feito">${mi(it.feito ? 'undo' : 'check_circle')}${it.feito ? 'Reabrir' : 'Concluir'}</button>`;
     if (tipo !== 'ativos' && tipo !== 'rotina' && !it.paiK) {
       const noFoco = S.foco.includes(it._k);
-      b += `<button type="button" class="chip-b foco" data-r="foco">${mi('bolt')}${noFoco ? 'Tirar do foco' : 'Pôr no foco'}</button>`;
+      b += `<button type="button" class="chip-b foco" data-r="foco">${mi('bolt')}${noFoco ? 'Tirar de Ativos agora' : 'Pôr em Ativos agora'}</button>`;
     }
     b += (it.paiK ? '' : `<button type="button" class="chip-b" data-r="sub">${mi('subdirectory_arrow_right')}Subtópico</button>`)
       + `<button type="button" class="chip-b" data-r="subir" title="Subir na lista">${mi('arrow_upward')}Subir</button><button type="button" class="chip-b" data-r="descer" title="Descer na lista">${mi('arrow_downward')}Descer</button>`;
@@ -1373,13 +1425,19 @@ function dialogoItem(o) {
       + (temFilhos ? `<small class="campo-dica">Este item já tem subtópicos, então fica como principal.</small>` : '') + `</label>`;
   }
   const listaEtq = todasEtiquetas();
-  const campoEtq = S.colEtq ? `<label class="campo"><span>Etiqueta</span><input type="text" name="etiqueta" value="${esc(it ? it.etiqueta || '' : '')}" list="lista-etq" placeholder="${listaEtq.length ? 'Escolha ou escreva uma nova' : 'Ex.: EDP, UNIP, Saúde'}" autocomplete="off" enterkeyhint="done">`
-    + `<datalist id="lista-etq">${listaEtq.map((e) => `<option value="${esc(e.nome)}"></option>`).join('')}</datalist></label>` : '';
+  // etiquetas que já existem viram botões para tocar (a lista do navegador não aparecia em todo lugar)
+  const etqAtual = it ? chaveEtq(it.etiqueta || '') : '';
+  const campoEtq = S.colEtq ? `<div class="campo campo-etq"><label for="f-etq">Etiqueta</label><input type="text" id="f-etq" name="etiqueta" value="${esc(it ? it.etiqueta || '' : '')}" placeholder="${listaEtq.length ? 'Escolha abaixo ou escreva uma nova' : 'Ex.: EDP, UNIP, Saúde'}" autocomplete="off" enterkeyhint="done">`
+    + (listaEtq.length ? `<div class="etq-opcoes" role="group" aria-label="Etiquetas que você já usa">${listaEtq.map((e) => `<button type="button" class="mini etq-op${etqAtual && chaveEtq(e.nome) === etqAtual ? ' on' : ''}" data-etq-op="${esc(e.nome)}" style="--c:${corEtq(e.nome)}" aria-pressed="${etqAtual && chaveEtq(e.nome) === etqAtual ? 'true' : 'false'}"><b class="dot"></b>${esc(e.nome)}</button>`).join('')}</div>` : '')
+    + `</div>` : '';
+  const podeAtivo = !pai && !(it && (it.paiK || it.feito));
+  const semAtivo = (sid) => ['ativos', 'rotina'].includes((secao(sid) || {}).tipo);
+  const campoAtivo = podeAtivo ? `<label class="toggle campo-ativo"${semAtivo(secId) ? ' hidden' : ''} title="O item continua na seção dele e também aparece em Ativos agora, no Início."><input type="checkbox" name="ativo"${it && S.foco.includes(it._k) ? ' checked' : ''}><span class="tg"></span>Mostrar em Ativos agora</label>` : '';
   // versão "tudo aberto": todos os campos à vista, na ordem do protótipo aprovado
   const tipoIni = dataAtual ? 'dia' : mesAtual ? 'mes' : 'sem';
   const detalhes = `<div class="duas">${campoSecao}${campoGrupo}</div>
     <label class="campo novo-grupo" hidden><span>Nome do novo grupo</span><input type="text" name="novogrupo" placeholder="Ex.: Viagem de férias"></label>
-    ${campoEtq}${campoDentro}
+    ${campoEtq}${campoAtivo}${campoDentro}
     <div class="campo campo-data"><span id="rot-data">Data</span><input type="checkbox" name="temdata" hidden${dataAtual || mesAtual ? ' checked' : ''}>
       <div class="seg seg-data" role="radiogroup" aria-labelledby="rot-data">${[['sem', 'Sem data'], ['dia', 'Dia'], ['mes', 'Só o mês']].map(([k, r]) => `<button type="button" role="radio" data-td="${k}" aria-checked="${k === tipoIni ? 'true' : 'false'}">${r}</button>`).join('')}</div>
       <div class="datas-rap"${dataAtual ? '' : ' hidden'}><button type="button" class="mini" data-d="0">Hoje</button><button type="button" class="mini" data-d="1">Amanhã</button><button type="button" class="mini" data-d="seg">Segunda</button></div>
@@ -1391,7 +1449,7 @@ function dialogoItem(o) {
     ${detalhes}
     <div class="erro" hidden></div>
     <div class="confirma" hidden></div>
-    <div class="dlg-foot">${it ? `<button type="button" class="btn perigo-t" data-r="excluir">${mi('delete')}Excluir</button>` : '<div class="dlg-hint">Dica: escreva a data no fim, como <kbd>Sexta</kbd> ou <kbd>Janeiro</kbd>, e a etiqueta com #, como <kbd>#EDP</kbd>.</div>'}
+    <div class="dlg-foot">${it ? `<button type="button" class="btn perigo-t" data-r="excluir">${mi('delete')}Excluir</button>` : '<div class="dlg-hint">Dica: escreva a data no fim, como <kbd>Sexta</kbd> ou <kbd>Janeiro</kbd>, e a etiqueta com #, como <kbd>#EDP</kbd>.<span class="so-pc"> <kbd>Ctrl</kbd>+<kbd>Enter</kbd> adiciona.</span></div>'}
       <button type="submit" class="btn primary">${mi('check')}${it ? 'Salvar' : 'Adicionar'}</button></div>`;
   const titulo = it ? 'Editar item' : pai ? 'Novo subtópico' : 'Novo item';
   abrirDialogo(titulo, it ? 'edit_note' : pai ? 'subdirectory_arrow_right' : 'add_task', corpo, (f) => {
@@ -1402,9 +1460,37 @@ function dialogoItem(o) {
       secId = +selSec.value;
       selGrp.innerHTML = opcoesGrupo(secId, secId === (it ? it.secao_id : -1) ? sub : null);
       ng.hidden = true;
+      mostrarAtivo();
       if (!it && !repMexido) f.elements.rep.checked = (secao(secId) || {}).tipo === 'rotina';
     });
     selGrp.addEventListener('change', () => { ng.hidden = selGrp.value !== NOVO_GRUPO; if (!ng.hidden) f.elements.novogrupo.focus(); });
+    // interruptor de Ativos agora: some em Ativos/Rotina e quando o item vai ficar dentro de outro
+    function mostrarAtivo() {
+      const ca = f.querySelector('.campo-ativo');
+      if (ca) ca.hidden = semAtivo(secId) || !!(f.elements.dentro && f.elements.dentro.value);
+    }
+    if (f.elements.dentro) f.elements.dentro.addEventListener('change', mostrarAtivo);
+    // Ctrl+Enter (ou Cmd+Enter no Mac) faz o mesmo que o botão Adicionar/Salvar, até dentro de Notas
+    f.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' || !(e.ctrlKey || e.metaKey) || e.isComposing) return;
+      if (!f.querySelector('.confirma').hidden) return;
+      e.preventDefault();
+      if (f.requestSubmit) f.requestSubmit(); else f.dispatchEvent(new Event('submit', { cancelable: true }));
+    });
+    const caixaEtq = f.querySelector('.etq-opcoes');
+    const marcarEtq = () => {
+      if (!caixaEtq) return;
+      const k = chaveEtq(f.elements.etiqueta.value || '');
+      caixaEtq.querySelectorAll('[data-etq-op]').forEach((b) => { const on = !!k && chaveEtq(b.dataset.etqOp) === k; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
+    };
+    if (caixaEtq) caixaEtq.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-etq-op]');
+      if (!b) return;
+      const inp = f.elements.etiqueta;
+      inp.value = chaveEtq(inp.value || '') === chaveEtq(b.dataset.etqOp) ? '' : b.dataset.etqOp;
+      marcarEtq();
+    });
+    if (f.elements.etiqueta) f.elements.etiqueta.addEventListener('input', marcarEtq);
     const marcarDataRap = () => {
       f.querySelectorAll('.datas-rap .mini').forEach((b) => {
         const d = b.dataset.d === 'seg' ? proximaSegunda(h) : somaDias(h, +b.dataset.d);
@@ -1468,13 +1554,13 @@ function dialogoItem(o) {
       else if (r === 'foco') {
         const no = S.foco.includes(it._k);
         S.foco = no ? S.foco.filter((k) => k !== it._k) : S.foco.concat(it._k);
-        focoSalvar(); fecharDialogo(); toast(no ? 'Saiu do foco da semana.' : 'Está no foco da semana.', 'bolt');
+        focoSalvar(); fecharDialogo(); toast(no ? 'Saiu de Ativos agora.' : 'Está em Ativos agora, no Início.', 'bolt');
       } else if (r === 'hoje' || r === 'amanha' || r === 'segunda') {
         const d = r === 'hoje' ? h : r === 'amanha' ? somaDias(h, 1) : proximaSegunda(h);
         atualizarItem(it, { data: iso(d) }); fecharDialogo(); toast(`Data: ${dataCurta(d)}`, 'event');
       } else if (r === 'semdata') { atualizarItem(it, { data: null }); fecharDialogo(); toast('Data removida.', 'event_busy'); }
       else if (r === 'subir' || r === 'descer') {
-        const moveu = moverItem(it, r === 'subir' ? -1 : 1); fecharDialogo();
+        const moveu = moverNoBloco(it, r === 'subir' ? -1 : 1, blocoDoDialogo); fecharDialogo();
         if (moveu) toast(r === 'subir' ? 'Item movido para cima.' : 'Item movido para baixo.', r === 'subir' ? 'arrow_upward' : 'arrow_downward');
       } else if (r === 'sub') { dialogoItem({ pai: it }); return; }
       else if (r === 'excluir') {
@@ -1525,6 +1611,7 @@ function dialogoItem(o) {
           atualizarItem(it, campos);
           if (novoPai && S.foco.includes(it._k)) { S.foco = S.foco.filter((k) => k !== it._k); focoSalvar(); }
           limparFoco();
+          if (!novoPai) aplicarAtivo(f, it);
           toast(novoPai ? `Agora dentro de: ${novoPai.titulo.slice(0, 40)}` : 'Agora é um item principal.', 'subdirectory_arrow_right');
           fecharDialogo(); desenhar(); return;
         }
@@ -1535,10 +1622,12 @@ function dialogoItem(o) {
         }
         atualizarItem(it, campos);
         if (!it.paiK) for (const fi of filhosDe(it)) if (fi.secao_id !== sec || fi.subsecao !== subFinal) atualizarItem(fi, { secao_id: sec, subsecao: subFinal });
+        aplicarAtivo(f, it);
         limparFoco();
         toast('Alterações salvas.');
       } else {
-        criarItem(sec, t, { subsecao: subFinal, data: dataStr, notas, repete_semanal: rep, paiK: pai ? pai._k : null, etiqueta: etq });
+        const novo = criarItem(sec, t, { subsecao: subFinal, data: dataStr, notas, repete_semanal: rep, paiK: pai ? pai._k : null, etiqueta: etq });
+        if (novo) aplicarAtivo(f, novo);
         if (pai && pai.feito) atualizarItem(pai, { feito: 0, feito_em: null }); // tem algo novo a fazer
         toast(pai ? 'Subtópico adicionado.' : 'Item adicionado.', 'add_task');
       }
@@ -1764,9 +1853,15 @@ function ligarEventos() {
         else recemMarcados.clear();
         desenhar(); break;
       }
-      case 'editar': if (it) dialogoItem({ it }); break;
+      case 'dobrar': {
+        const ch = b.dataset.dobra;
+        if (fechados.has(ch)) fechados.delete(ch); else fechados.add(ch);
+        gravarLocal('painel_fechados', JSON.stringify([...fechados]));
+        desenhar(); break;
+      }
+      case 'editar': if (it) { blocoDoDialogo = row.closest('.bloco-at, .card, .pagina') || null; dialogoItem({ it }); } break;
       case 'sub': dialogoItem({ pai: it }); break;
-      case 'subir': case 'descer': if (moverItem(it, act === 'subir' ? -1 : 1)) desenhar(); break;
+      case 'subir': case 'descer': if (moverNoBloco(it, act === 'subir' ? -1 : 1, row.closest('.bloco-at, .card, .pagina'))) desenhar(); break;
       case 'novo': dialogoItem({ secaoId: b.dataset.sec ? +b.dataset.sec : (/^\d+$/.test(S.pagina) ? +S.pagina : null) }); break;
       case 'foco': dialogoFoco(); break;
       case 'semana-fechar': metaSet(REVISAO, iso(segundaDaSemana(hoje()))); desenhar(); break;
@@ -1784,6 +1879,55 @@ function ligarEventos() {
       default: break;
     }
   });
+
+  // arrastar para ordenar: só com mouse, pela alça; solta antes ou depois de um irmão do mesmo bloco
+  let arr = null;
+  const limparArr = () => {
+    if (!arr) return;
+    arr.row.classList.remove('arrastando');
+    app.querySelectorAll('.drop-antes, .drop-depois').forEach((r) => r.classList.remove('drop-antes', 'drop-depois'));
+    document.body.classList.remove('arrastando-lista');
+    arr = null;
+  };
+  app.addEventListener('pointerdown', (e) => {
+    const al = e.target.closest('[data-alca]');
+    if (!al || e.pointerType === 'touch' || e.button !== 0) return;
+    const row = al.closest('.row[data-k]'), it = row && porK.get(+row.dataset.k);
+    const bloco = row && row.closest('.bloco-at, .card, .pagina');
+    if (!it || !bloco) return;
+    e.preventDefault();
+    const alvos = [...bloco.querySelectorAll('.row[data-k]')].filter((r) => { const x = porK.get(+r.dataset.k); return x && x !== it && mesmoLugar(x, it); });
+    if (!alvos.length) return;
+    arr = { it, row, alvos, alvo: null, depois: false };
+    row.classList.add('arrastando');
+    document.body.classList.add('arrastando-lista');
+    try { al.setPointerCapture(e.pointerId); } catch (er) { /* sem captura */ }
+  });
+  // a linha de "soltar depois" vai abaixo dos subtópicos do alvo, onde o item cai de verdade
+  const ultimoDoAlvo = (r) => { let u = r; while (!r.classList.contains('filho') && u.nextElementSibling && u.nextElementSibling.classList.contains('filho')) u = u.nextElementSibling; return u; };
+  app.addEventListener('pointermove', (e) => {
+    if (!arr) return;
+    if (!arr.row.isConnected) { limparArr(); return; }
+    let melhor = null, depois = false, dist = Infinity;
+    for (const r of arr.alvos) {
+      const b1 = r.getBoundingClientRect(), b2 = ultimoDoAlvo(r).getBoundingClientRect();
+      const meio = (b1.top + b2.bottom) / 2, d = Math.abs(e.clientY - meio);
+      if (d < dist) { dist = d; melhor = r; depois = e.clientY > meio; }
+    }
+    app.querySelectorAll('.drop-antes, .drop-depois').forEach((r) => r.classList.remove('drop-antes', 'drop-depois'));
+    if (melhor) (depois ? ultimoDoAlvo(melhor) : melhor).classList.add(depois ? 'drop-depois' : 'drop-antes');
+    arr.alvo = melhor; arr.depois = depois;
+  });
+  app.addEventListener('lostpointercapture', () => { if (arr && !arr.row.isConnected) limparArr(); });
+  app.addEventListener('pointerup', () => {
+    if (!arr) return;
+    if (!arr.row.isConnected) { limparArr(); return; }
+    const { it, alvo, depois } = arr;
+    limparArr();
+    if (alvo && reordenar(it, porK.get(+alvo.dataset.k), depois)) { destaque = it._k; desenhar(); }
+  });
+  app.addEventListener('pointercancel', limparArr);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && arr) limparArr(); });
 
   app.addEventListener('toggle', (e) => {
     const d = e.target;
@@ -1927,7 +2071,7 @@ async function iniciar() {
 }
 
 // para os testes
-window.__painel = { S, porK, extrairData, extrairEtiqueta, nomeEtq, iniciar, get pendentes() { return pendentes; }, get fila() { return fila; } };
+window.__painel = { S, porK, extrairData, extrairEtiqueta, nomeEtq, iniciar, reordenar, get pendentes() { return pendentes; }, get fila() { return fila; } };
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar); else iniciar();
 })();

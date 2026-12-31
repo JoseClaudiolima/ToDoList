@@ -1849,7 +1849,7 @@ function dialogoItem(o) {
       <div class="datas-rap"${dataAtual ? '' : ' hidden'}><button type="button" class="mini" data-d="0">Hoje</button><button type="button" class="mini" data-d="1">Amanhã</button><button type="button" class="mini" data-d="seg">Segunda</button></div>
       <input type="date" name="data" aria-labelledby="rot-data" value="${iso(dataAtual || h)}"${dataAtual ? '' : ' hidden'}>${campoMes}</div>
     <label class="toggle" title="Volta a ficar pendente toda Segunda-feira."><input type="checkbox" name="rep"${repPadrao ? ' checked' : ''}><span class="tg"></span>Repete toda semana</label>
-    <label class="campo"><span>Notas</span><textarea name="notas" rows="3" placeholder="Detalhes, links, próximos passos…">${esc(it ? it.notas || '' : '')}</textarea></label>`;
+    <label class="campo"><span>Notas</span><textarea name="notas" rows="4" placeholder="Detalhes, links, próximos passos…">${esc(it ? it.notas || '' : '')}</textarea></label>`;
   const corpo = `${rapidas}${ctx}
     <label class="campo"><span>Título<i class="obg" aria-hidden="true"></i><span class="sr-only">(obrigatório)</span></span><input type="text" name="titulo" value="${esc(it ? it.titulo : '')}" placeholder="O que precisa ser feito?" autocomplete="off" enterkeyhint="done"${it ? ' data-foco-pc' : ' autofocus'}></label>
     ${detalhes}

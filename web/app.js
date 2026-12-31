@@ -364,15 +364,33 @@ const PROJ_META = 'projetos';
 function listaProjetos() {
   try { const m = JSON.parse(metaGet(PROJ_META) || '{}'); return m && typeof m === 'object' && !Array.isArray(m) ? m : {}; } catch (e) { return {}; }
 }
-function projetosDe(sid) {
+/** Todos os projetos da seção, também os concluídos (é esta lista que se grava). */
+function projetosTodos(sid) {
   const v = listaProjetos()[sid];
   const out = [];
   for (const x of Array.isArray(v) ? v : []) if (typeof x === 'string' && x.trim() && !out.includes(x)) out.push(x);
   for (const g of gruposDaSecao(sid)) if (!out.includes(g)) out.push(g);
   return out;
 }
+/** Os projetos que aparecem na seção: o concluído some, a não ser que tenha voltado a ter atividade aberta. */
+function projetosDe(sid) {
+  const fechados = projetosConcluidos(sid);
+  return projetosTodos(sid).filter((n) => !fechados.includes(n) || itensDaSecao(sid).some((i) => i.subsecao === n && !i.feito));
+}
+// projetos concluídos pelo ⋯ (meta 'projetos_concluidos'): as atividades foram para Concluídos e o card sai da seção
+const PROJ_FEITOS = 'projetos_concluidos';
+function projetosConcluidos(sid) {
+  try { const m = JSON.parse(metaGet(PROJ_FEITOS) || '{}'); const v = m && typeof m === 'object' ? m[sid] : null; return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []; } catch (e) { return []; }
+}
+function marcarProjetoConcluido(sid, nome, sim) {
+  let m;
+  try { m = JSON.parse(metaGet(PROJ_FEITOS) || '{}'); if (!m || typeof m !== 'object' || Array.isArray(m)) m = {}; } catch (e) { m = {}; }
+  const l = (Array.isArray(m[sid]) ? m[sid] : []).filter((x) => x !== nome);
+  if (sim) l.push(nome);
+  m[sid] = l; metaSet(PROJ_FEITOS, JSON.stringify(m));
+}
 function salvarProjetos(sid, nomes) { const m = listaProjetos(); m[sid] = nomes; metaSet(PROJ_META, JSON.stringify(m)); }
-function guardarProjeto(sid, nome) { const l = projetosDe(sid); if (!l.includes(nome)) { l.push(nome); salvarProjetos(sid, l); } }
+function guardarProjeto(sid, nome) { if (projetosConcluidos(sid).includes(nome)) marcarProjetoConcluido(sid, nome, false); const l = projetosTodos(sid); if (!l.includes(nome)) { l.push(nome); salvarProjetos(sid, l); } }
 
 function proximaOrdem(sid, sub) {
   let m = 0;
@@ -533,6 +551,7 @@ function marcarFeito(it, feito) {
 
 /** Marca ou desmarca respeitando os subtópicos. Devolve uma função que desfaz exatamente o que mudou. */
 function alternarFeito(it, feito) {
+  if (!feito && it.subsecao && projetosConcluidos(it.secao_id).includes(it.subsecao)) marcarProjetoConcluido(it.secao_id, it.subsecao, false);
   const mexidos = [[it, it.feito, it.feito_em]];
   marcarFeito(it, feito);
   if (feito) for (const f of descendentes(it)) if (!f.feito) { mexidos.push([f, f.feito, f.feito_em]); marcarFeito(f, true); }
@@ -553,6 +572,7 @@ function criarItem(secaoId, titulo, opts) {
   const s = secao(secaoId);
   const t = agora();
   const sub = o.subsecao || null;
+  if (sub && projetosConcluidos(secaoId).includes(sub)) marcarProjetoConcluido(secaoId, sub, false);
   const it = novoK({
     id: 0, secao_id: secaoId, subsecao: sub, titulo, notas: o.notas || null, data: o.data || null, etiqueta: o.etiqueta || null,
     feito: 0, feito_em: null,
@@ -1046,7 +1066,7 @@ function paginaProjetos(sec, info, h, ocultar) {
     let c = `<section class="card card-projeto${classeDobra(chP)}" data-proj="${esc(nomeP || '')}" data-sec="${sec.id}">`
       + `<div class="gh" data-act="dobrar" data-dobra="${esc(chP)}"><div class="gh-t">${mi('folder_open', 'inl')} ${esc(nomeP || 'Sem projeto')}</div><div class="gh-r">`
       + (tot ? `<span class="count${fe === tot ? ' c-ok' : ''}">${fe}/${tot}</span>` : '')
-      + (nomeP ? `<button class="ib" data-act="editar-projeto" data-sec="${sec.id}" data-proj="${esc(nomeP)}" title="Renomear ou excluir o projeto">${mi('more_horiz')}</button>` : '')
+      + (nomeP ? `<button class="ib" data-act="editar-projeto" data-sec="${sec.id}" data-proj="${esc(nomeP)}" title="Concluir, renomear ou excluir o projeto">${mi('more_horiz')}</button>` : '')
       + `${botaoDobra(chP, nomeP || 'Sem projeto')}</div></div>`
       + (tot ? barra(fe / tot, inf.cor) : '');
     const [lh, n, nf] = listaHTML(lst, h, ocultar, { info, recolher: `${sec.id}|${nomeP || ''}`, marcaAtivo: true, niveis: true });
@@ -1065,6 +1085,7 @@ function dialogoProjeto(secId, nomeAtual) {
   const corpo = `<label class="campo"><span>Nome do projeto<i class="obg" aria-hidden="true"></i><span class="sr-only">(obrigatório)</span></span><input type="text" name="nome" value="${esc(nomeAtual || '')}" placeholder="Ex.: Site do portfólio" autocomplete="off" enterkeyhint="done" autofocus></label>
     <div class="erro" hidden></div>
     <div class="confirma" hidden></div>
+    ${nomeAtual ? `<button type="button" class="btn btn-concluir" data-r="concluir">${mi('task_alt')}Concluir projeto</button>` : ''}
     <div class="dlg-foot${nomeAtual ? '' : ' dir'}">${nomeAtual ? `<button type="button" class="btn perigo-t" data-r="excluir">${mi('delete')}Excluir</button>` : ''}<button type="submit" class="btn primary">${mi('check')}${nomeAtual ? 'Salvar' : 'Criar projeto'}</button></div>`;
   abrirDialogo(nomeAtual ? 'Projeto' : 'Novo projeto', nomeAtual ? 'folder_open' : 'create_new_folder', corpo, (f) => {
     f.addEventListener('click', (e) => {
@@ -1076,9 +1097,27 @@ function dialogoProjeto(secId, nomeAtual) {
         box.innerHTML = qtd
           ? `<div class="dlg-danger">${mi('warning')}<div><b>Este projeto tem ${plural(qtd, 'atividade', 'atividades')}.</b><span>Mova ou exclua as atividades antes de excluir o projeto.</span></div></div><div class="dlg-foot dir"><button type="button" class="btn" data-r="cancelar">Entendi</button></div>`
           : `<div class="dlg-danger">${mi('warning')}<div><b>Excluir o projeto ${esc(nomeAtual)}?</b><span>Ele está vazio.</span></div></div><div class="dlg-foot dir"><button type="button" class="btn" data-r="cancelar">Cancelar</button><button type="button" class="btn primary perigo" data-r="excluir-sim">${mi('delete')}Sim, excluir</button></div>`;
+      } else if (b.dataset.r === 'concluir') {
+        const ab = itensDaSecao(secId).filter((i) => i.subsecao === nomeAtual && !i.feito);
+        const nTopo = ab.filter((i) => !i.paiK).length, nSub = ab.length - nTopo;
+        const txtAb = !qtd ? 'O projeto está vazio.' : !ab.length ? 'Todas as atividades já estão concluídas.'
+          : `${plural(nTopo || ab.length, 'atividade aberta vai', 'atividades abertas vão')} para Concluídos${nTopo && nSub ? `, com ${plural(nSub, 'subtópico', 'subtópicos')}` : ''}.`;
+        box.hidden = false;
+        box.innerHTML = `<div class="dlg-ok">${mi('task_alt')}<div><b>Concluir o projeto ${esc(nomeAtual)}?</b><span>${txtAb} O projeto sai desta seção.</span></div></div>`
+          + `<div class="dlg-foot dir"><button type="button" class="btn" data-r="cancelar">Cancelar</button><button type="button" class="btn primary" data-r="concluir-sim">${mi('task_alt')}Sim, concluir</button></div>`;
+        box.querySelector('[data-r="concluir-sim"]').focus();
+      } else if (b.dataset.r === 'concluir-sim') {
+        const desfazeres = [];
+        const abertas = itensDaSecao(secId).filter((i) => i.subsecao === nomeAtual && !i.feito);
+        // começa pelos de cima: concluir um item conclui os subtópicos dele
+        for (const it of abertas) if (!it.feito) desfazeres.push(alternarFeito(it, true));
+        marcarProjetoConcluido(secId, nomeAtual, true);
+        fecharDialogo(); desenhar();
+        toast(`Projeto concluído: ${nomeAtual}`, 'task_alt', 6000, { rotulo: 'Desfazer', fn: () => { for (const d of desfazeres.reverse()) d(); marcarProjetoConcluido(secId, nomeAtual, false); desenhar(); } });
       } else if (b.dataset.r === 'cancelar') { box.hidden = true; box.innerHTML = ''; }
       else if (b.dataset.r === 'excluir-sim') {
-        salvarProjetos(secId, projetosDe(secId).filter((x) => x !== nomeAtual));
+        salvarProjetos(secId, projetosTodos(secId).filter((x) => x !== nomeAtual));
+        marcarProjetoConcluido(secId, nomeAtual, false);
         fecharDialogo(); toast('Projeto excluído.', 'delete'); desenhar();
       }
     });
@@ -1087,8 +1126,8 @@ function dialogoProjeto(secId, nomeAtual) {
       const erro = f.querySelector('.erro');
       const nome = f.elements.nome.value.trim().replace(/\s+/g, ' ');
       if (!nome) { erro.hidden = false; erro.textContent = 'Dê um nome ao projeto.'; return; }
-      const lista = projetosDe(secId);
-      if (nome !== nomeAtual && lista.includes(nome)) { erro.hidden = false; erro.textContent = 'Já existe um projeto com esse nome.'; return; }
+      const lista = projetosTodos(secId);
+      if (nome !== nomeAtual && lista.includes(nome)) { erro.hidden = false; erro.textContent = projetosConcluidos(secId).includes(nome) && !projetosDe(secId).includes(nome) ? 'Já existe um projeto concluído com esse nome. Escolha outro.' : 'Já existe um projeto com esse nome.'; return; }
       if (nomeAtual) {
         if (nome !== nomeAtual) {
           for (const it of itensDaSecao(secId).filter((i) => i.subsecao === nomeAtual)) atualizarItem(it, { subsecao: nome });
@@ -1708,7 +1747,7 @@ function opcoesSecao(selecionada) {
 }
 function opcoesGrupo(secId, atual) {
   const proj = ehProjetos(secId);
-  const gs = proj ? projetosDe(secId) : gruposDaSecao(secId);
+  const gs = proj ? projetosTodos(secId) : gruposDaSecao(secId);
   return `<option value="${SEM_GRUPO}">— Sem ${proj ? 'projeto' : 'grupo'} —</option>`
     + gs.map((g) => `<option value="${esc(g)}"${g === atual ? ' selected' : ''}>${esc(g)}</option>`).join('')
     + `<option value="${NOVO_GRUPO}">＋ Novo ${proj ? 'projeto' : 'grupo'}…</option>`;

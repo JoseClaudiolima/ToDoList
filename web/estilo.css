@@ -774,3 +774,12 @@ button.erow:focus-visible { outline: 2px solid var(--accent); outline-offset: 2p
 
 /* Próximos 180 dias: a parte de semestre e ano fica separada dos meses */
 .card-180 .g-fim { margin-top: 8px; border-top: 1px solid var(--border); }
+
+/* Concluir projeto, no ⋯ do projeto */
+.btn-concluir { align-self: flex-start; }
+.dlg-ok { display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; border-radius: 12px; background: var(--accent-soft); color: var(--text); }
+.dlg-ok .mi { font-size: 22px; color: var(--accent-text); }
+.dlg-ok b { display: block; font-weight: 600; margin-bottom: 2px; }
+.dlg-ok span { color: var(--text-2); font-size: 13.5px; }
+.confirma:not([hidden]) ~ .btn-concluir, .confirma:not([hidden]) ~ .dlg-foot { display: none; }
+.confirma { scroll-margin: 16px; }

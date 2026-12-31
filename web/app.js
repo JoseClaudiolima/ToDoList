@@ -1238,7 +1238,7 @@ function aplicarTema(t) {
   document.documentElement.dataset.tema = S.tema;
   gravarLocal('painel_tema', S.tema);
   const meta = document.getElementById('cor-tema');
-  if (meta) meta.setAttribute('content', S.tema === 'escuro' ? '#0C0D11' : '#F5F6F8');
+  if (meta) meta.setAttribute('content', S.tema === 'escuro' ? '#1A1714' : '#F6F1E8');
 }
 
 // ------------------------------------------------------------------ avisos (toast)

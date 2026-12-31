@@ -256,6 +256,13 @@ function ativoAuto(it) {
   const h = hoje(), k = iso(d);
   return k >= iso(h) && k <= iso(somaDias(h, 7));
 }
+/** Hora no começo do título ("09:00 Reunião", "9h30 Aula"), em minutos; sem hora: -1 (vem antes, como dia inteiro). */
+function horaDoTitulo(t) { const m = /^\s*(\d{1,2})[:h](\d{2})\b/.exec(String(t || '')); return m && +m[1] < 24 && +m[2] < 60 ? +m[1] * 60 + +m[2] : -1; }
+/** Ordem de agenda: pela data (só o mês vem no começo do mês; sem data, no fim) e, no mesmo dia, pela hora. */
+function porDataHora(a, b) {
+  const da = a.data || '9999', db = b.data || '9999';
+  return (da < db ? -1 : da > db ? 1 : 0) || (horaDoTitulo(a.titulo) - horaDoTitulo(b.titulo)) || idOrdem(a) - idOrdem(b);
+}
 /** Está em Ativos agora: escolhido por você ou entrou sozinho pela data. */
 const emAtivosAgora = (it) => S.foco.includes(it._k) || ativoAuto(it);
 /** Fora dos Projetos só existe um nível de subtópico: quem estiver mais fundo passa a ficar direto no item principal. */
@@ -743,7 +750,7 @@ function paginaInicio(info, h, ocultar) {
       if (!doBloco.length) continue;
       const grupos = [];
       for (const x of S.itens.filter((i) => i.secao_id === sc.id && !i.paiK).sort(porOrdem)) if (!grupos.includes(x.subsecao || '')) grupos.push(x.subsecao || '');
-      if (sc.tipo === 'agenda') doBloco.sort((a, b) => String(a.data || '9').localeCompare(String(b.data || '9')) || porOrdem(a, b));
+      if (sc.tipo === 'agenda') doBloco.sort(porDataHora);
       else doBloco.sort((a, b) => (grupos.indexOf(a.subsecao || '') - grupos.indexOf(b.subsecao || '')) || porOrdem(a, b));
       const cor = (info[sc.id] || {}).cor || 'var(--accent)';
       html += `<div class="bloco-at"><div class="bloco-t" style="--c:${cor}"><b class="dot"></b>${esc(rotuloCurto(sc.nome))}</div>`
@@ -774,7 +781,7 @@ function paginaInicio(info, h, ocultar) {
 function cartaoAgendaInicio(info, h, mostrados, nomeSec) {
   const fim7 = somaDias(h, 7);
   const hIso = iso(h), fIso = iso(fim7);
-  const porData = (a, b) => (a.data < b.data ? -1 : a.data > b.data ? 1 : idOrdem(a) - idOrdem(b));
+  const porData = porDataHora;
   const comData = S.itens.filter((i) => !i.feito && paraData(i.data)).sort(porData);
   const unicos = [];
   for (const i of comData) {
@@ -857,7 +864,9 @@ function paginaSecao(sec, info, h, ocultar) {
       html += `<div class="gh" data-act="dobrar" data-dobra="${esc(chG)}"><div class="gh-t">${esc(nomeG || 'Geral')}</div><div class="gh-r">${ideia ? '' : `<span class="count">${fg}/${topoG.length}</span>`}${botaoDobra(chG, nomeG || 'Geral')}</div></div>`
         + (ideia || !topoG.length || !fg ? '' : barra(fg / topoG.length, inf.cor));
     }
-    const [lh, n, nf] = listaHTML(lst, h, ocultar, { info, recolher: `${sec.id}|${nomeG || ''}`, marcaAtivo: true });
+    // na Agenda quem manda na ordem é a data (e a hora): sem arrastar nem Subir/Descer
+    const ehAgenda = sec.tipo === 'agenda';
+    const [lh, n, nf] = listaHTML(ehAgenda ? lst.slice().sort(porDataHora) : lst, h, ocultar, { info, recolher: `${sec.id}|${nomeG || ''}`, marcaAtivo: true, mover: ehAgenda ? false : undefined });
     if (lst.length && n === 0) html += vazio('Tudo concluído aqui', 'task_alt', `${plural(nf || topoG.length, 'item está', 'itens estão')} em <a href="#/concluidos">Concluídos</a>.`);
     else if (!lst.length) html += vazio('Nada por aqui ainda', inf.icone, 'Escreva abaixo e tecle Enter para adicionar o primeiro item.');
     html += lh;
@@ -1039,7 +1048,7 @@ function itensPorMes(h) {
     if (!meses.has(k)) meses.set(k, []);
     meses.get(k).push(it);
   }
-  const porData = (a, b) => (a.data < b.data ? -1 : a.data > b.data ? 1 : idOrdem(a) - idOrdem(b));
+  const porData = porDataHora;
   atrasados.sort(porData);
   for (const l of meses.values()) l.sort((a, b) => (paraData(a.data) ? 0 : 1) - (paraData(b.data) ? 0 : 1) || porData(a, b));
   return { atrasados, meses, chaves: [...meses.keys()].sort() };
@@ -1563,7 +1572,7 @@ function dialogoItem(o) {
     }
     const podeSub = podeTerSub(it);
     b += (podeSub ? `<button type="button" class="chip-b" data-r="sub">${mi('subdirectory_arrow_right')}Subtópico</button>` : '')
-      + `<button type="button" class="chip-b" data-r="subir" title="Subir na lista">${mi('arrow_upward')}Subir</button><button type="button" class="chip-b" data-r="descer" title="Descer na lista">${mi('arrow_downward')}Descer</button>`;
+      + (tipo === 'agenda' ? '' : `<button type="button" class="chip-b" data-r="subir" title="Subir na lista">${mi('arrow_upward')}Subir</button><button type="button" class="chip-b" data-r="descer" title="Descer na lista">${mi('arrow_downward')}Descer</button>`);
     b += `</div>`;
     return b;
   })() : '';

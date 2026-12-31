@@ -186,17 +186,48 @@ function extrairData(texto, h) {
 // ------------------------------------------------------------------ etiquetas
 // Várias etiquetas por item, na mesma coluna itens.etiqueta, separadas por vírgula ("EDP, UNIP").
 // As cores escolhidas ficam no meta 'etiquetas_cores'.
+// 12 paletas prontas, que combinam com o Bege quente: cor de base (bolinha), e fundo + letra no claro e no escuro.
+const ETQ_PALETAS = [
+  { id: 'terracota', nome: 'Terracota', c: '#C2410C', claro: ['#FBE3D6', '#8F2F0A'], escuro: ['#4A2516', '#F5B999'] },
+  { id: 'ambar', nome: 'Âmbar', c: '#B45309', claro: ['#FAEBC8', '#7E4507'], escuro: ['#43301A', '#F2C97D'] },
+  { id: 'oliva', nome: 'Oliva', c: '#65731F', claro: ['#ECEFCF', '#47530F'], escuro: ['#333A1E', '#CBD68C'] },
+  { id: 'salvia', nome: 'Sálvia', c: '#3F7D57', claro: ['#DDEEDF', '#2B5C3F'], escuro: ['#1F3A2A', '#9FD3B0'] },
+  { id: 'petroleo', nome: 'Petróleo', c: '#2F6F66', claro: ['#D6ECE8', '#1F534C'], escuro: ['#17332F', '#8FD1C6'] },
+  { id: 'ardosia', nome: 'Ardósia', c: '#5B6B7A', claro: ['#E4E7EA', '#3B4A59'], escuro: ['#262C32', '#B4C0CC'] },
+  { id: 'azul', nome: 'Azul', c: '#2563A8', claro: ['#DCE8F7', '#1C4A80'], escuro: ['#1B2C44', '#9CC2EE'] },
+  { id: 'indigo', nome: 'Índigo', c: '#5B4FC4', claro: ['#E6E3F8', '#40359A'], escuro: ['#2A2647', '#BDB4F2'] },
+  { id: 'ameixa', nome: 'Ameixa', c: '#8E4A8C', claro: ['#F1E1EF', '#6C366A'], escuro: ['#3A2339', '#E0B2DD'] },
+  { id: 'rosa', nome: 'Rosa antigo', c: '#B5476A', claro: ['#F7E0E7', '#8C3250'], escuro: ['#42222D', '#F0AFC3'] },
+  { id: 'vinho', nome: 'Vinho', c: '#9B2C2C', claro: ['#F6DCDA', '#7A1C1C'], escuro: ['#431D1D', '#F3AAA6'] },
+  { id: 'grafite', nome: 'Grafite', c: '#57534E', claro: ['#DCD6CF', '#38342F'], escuro: ['#3D3935', '#E0DAD2'] },
+];
+// cores da versão anterior: continuam sorteando do mesmo jeito e viram a paleta mais parecida
 const ETQ_CORES = ['#0EA5E9', '#8B5CF6', '#F97316', '#10B981', '#EC4899', '#EAB308', '#6366F1', '#14B8A6', '#EF4444', '#64748B'];
+const ETQ_ANTIGAS = { '#0ea5e9': 'azul', '#8b5cf6': 'ameixa', '#f97316': 'terracota', '#10b981': 'salvia', '#ec4899': 'rosa', '#eab308': 'ambar', '#6366f1': 'indigo', '#14b8a6': 'oliva', '#ef4444': 'vinho', '#64748b': 'ardosia' };
+function paletaDaCor(c) {
+  const k = String(c || '').toLowerCase();
+  const id = ETQ_ANTIGAS[k];
+  return ETQ_PALETAS.find((p) => (id ? p.id === id : p.c.toLowerCase() === k)) || null;
+}
+/** Variáveis de cor de uma etiqueta (base, e fundo/letra no claro e no escuro), para pôr no style. */
+function estiloEtq(nome, cor) {
+  const c = cor || corEtq(nome);
+  const p = paletaDaCor(c);
+  return p ? `--c:${p.c};--eb:${p.claro[0]};--ef:${p.claro[1]};--ebe:${p.escuro[0]};--efe:${p.escuro[1]}` : `--c:${c}`;
+}
 const ETQ_META = 'etiquetas_cores';
 const chaveEtq = (n) => semAcento(String(n || '').trim()).replace(/\s+/g, ' ');
 function coresEtq() { try { return JSON.parse((S.meta || {})[ETQ_META] || '{}') || {}; } catch (e) { return {}; } }
 function corEtq(nome) {
   const k = chaveEtq(nome);
-  const c = coresEtq()[k];
-  if (c) return c;
-  let hsh = 0;
-  for (const ch of k) hsh = (hsh * 31 + ch.charCodeAt(0)) >>> 0;
-  return ETQ_CORES[hsh % ETQ_CORES.length];
+  let c = coresEtq()[k];
+  if (!c) {
+    let hsh = 0;
+    for (const ch of k) hsh = (hsh * 31 + ch.charCodeAt(0)) >>> 0;
+    c = ETQ_CORES[hsh % ETQ_CORES.length];
+  }
+  const p = paletaDaCor(c);
+  return p ? p.c : c;
 }
 /** As etiquetas de um item (ou de um texto "EDP, UNIP"), sem repetir. */
 function etqsDe(x) {
@@ -241,7 +272,7 @@ function extrairEtiqueta(texto) {
   resto = resto.replace(/\s+/g, ' ').replace(/\s+([,.;:!?)])/g, '$1').replace(/^[\s,.;:]+/, '').trim();
   return [resto, juntarEtqs(achadas)];
 }
-const pilulaEtq = (nome) => `<span class="pill p-etq" style="--c:${corEtq(nome)}">${esc(nome)}</span>`;
+const pilulaEtq = (nome) => `<span class="pill p-etq" style="${estiloEtq(nome)}">${esc(nome)}</span>`;
 
 // ------------------------------------------------------------------ estado
 const S = {
@@ -1120,7 +1151,7 @@ function paginaPorMes(info, h) {
   if (naTela.size) {
     const etqs = [...naTela.values()].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
     html += `<div class="filtro-etq" role="group" aria-label="Filtrar por etiqueta"><button class="fe${S.filtroEtq ? '' : ' on'}" data-act="filtro-etq" data-etq="" aria-pressed="${S.filtroEtq ? 'false' : 'true'}">Todas</button>`
-      + etqs.map((e) => { const on = S.filtroEtq && chaveEtq(S.filtroEtq) === chaveEtq(e.nome); return `<button class="fe${on ? ' on' : ''}" style="--c:${corEtq(e.nome)}" data-act="filtro-etq" data-etq="${esc(e.nome)}" aria-pressed="${on ? 'true' : 'false'}"><b class="dot"></b>${esc(e.nome)}<span>${e.n}</span></button>`; }).join('')
+      + etqs.map((e) => { const on = S.filtroEtq && chaveEtq(S.filtroEtq) === chaveEtq(e.nome); return `<button class="fe${on ? ' on' : ''}" style="${estiloEtq(e.nome)}" data-act="filtro-etq" data-etq="${esc(e.nome)}" aria-pressed="${on ? 'true' : 'false'}"><b class="dot"></b>${esc(e.nome)}<span>${e.n}</span></button>`; }).join('')
       + `</div>`;
   }
   if (!S.filtroEtq && !chaves.length && !atrasados.length) html += `<div class="banner">${mi('lightbulb')}<div><b>Para um item aparecer aqui,</b> dê a ele um dia ou só o mês: no ${mi('more_horiz', 'inl')} do item, ou escrevendo o mês no fim do texto, como “Renovar documento Janeiro”.</div></div>`;
@@ -1187,17 +1218,19 @@ function paginaGerenciar(info) {
   });
   if (!S.secoes.length) html += vazio('Nenhuma seção ainda', 'create_new_folder', 'Crie a primeira em “Nova seção”.');
   html += `</section>`;
-  if (S.colEtq) {
-    const etqs = todasEtiquetas();
-    html += `<section class="card">` + cabecalhoCard('Etiquetas', 'sell', '#64748B', etqs.length ? `<span class="count">${etqs.length}</span>` : '', 'Rótulos coloridos que valem em todas as seções');
-    if (!etqs.length) html += `<div class="home-livre">Nenhuma etiqueta ainda. Escolha uma no ${mi('more_horiz', 'inl')} de um item, ou escreva no texto, como “Mandar currículo #EDP”.</div>`;
-    for (const e of etqs) {
-      html += `<div class="srow erow"><div class="sr">${pilulaEtq(e.nome)}<span class="sr-n">${plural(e.n, 'item', 'itens')}</span></div>`
-        + `<div class="sacts"><button class="ib" data-act="editar-etq" data-etq="${esc(e.nome)}" title="Renomear, trocar a cor ou remover">${mi('edit')}</button></div></div>`;
-    }
-    html += `</section>`;
-  }
   return html + `</div>`;
+}
+
+function paginaEtiquetas() {
+  const etqs = todasEtiquetas();
+  let html = `<div class="pagina"><div class="sh" style="--c:var(--accent)"><div class="sh-l"><div class="sh-ic">${mi('tune')}</div><div><h1>Gerenciar etiquetas</h1><p>Toque numa etiqueta para trocar a cor, renomear ou remover.</p></div></div></div><section class="card">`;
+  if (!etqs.length) html += vazio('Nenhuma etiqueta ainda', 'sell', 'Escolha uma no Novo item, ou escreva no texto, como “Mandar currículo #EDP”.');
+  for (const e of etqs) {
+    const p = paletaDaCor(corEtq(e.nome));
+    html += `<button class="srow erow" data-act="editar-etq" data-etq="${esc(e.nome)}" title="Trocar a cor, renomear ou remover"><span class="sr"><span class="pill p-etq" style="${estiloEtq(e.nome)}"><span class="pt">${esc(e.nome)}</span></span><span class="sr-n">${plural(e.n, 'item', 'itens')}${p ? ` · ${p.nome}` : ''}</span></span>`
+      + `<span class="ib" aria-hidden="true">${mi('edit')}</span></button>`;
+  }
+  return html + `</section></div>`;
 }
 
 // ------------------------------------------------------------------ Google Agenda (só leitura, direto do navegador)
@@ -1418,8 +1451,8 @@ function desenharNav(info) {
   }
   const nSem = concluidosPorBloco(hoje()).semanaTotal;
   const nMes = (itensPorMes(hoje()).meses.get(isoMes(hoje())) || []).filter((i) => !i.feito).length;
-  n += `<div class="nav-sep"></div>` + navBtn('meses', 'calendar_month', 'Por período', null, nMes || null) + navBtn('concluidos', 'task_alt', 'Concluídos', null, nSem || null) + navBtn('secoes', 'tune', 'Gerenciar seções');
-  p += navBtn('meses', 'calendar_month', 'Por período') + navBtn('concluidos', 'task_alt', 'Concluídos') + navBtn('secoes', 'tune', 'Gerenciar');
+  n += `<div class="nav-sep"></div>` + navBtn('meses', 'calendar_month', 'Por período', null, nMes || null) + navBtn('concluidos', 'task_alt', 'Concluídos', null, nSem || null) + navBtn('secoes', 'tune', 'Gerenciar seções') + (S.colEtq ? navBtn('etiquetas', 'tune', 'Gerenciar etiquetas') : '');
+  p += navBtn('meses', 'calendar_month', 'Por período') + navBtn('concluidos', 'task_alt', 'Concluídos') + navBtn('secoes', 'tune', 'Seções') + (S.colEtq ? navBtn('etiquetas', 'tune', 'Etiquetas') : '');
   const nav = document.getElementById('nav'), pil = document.getElementById('pilulas');
   nav.innerHTML = n;
   pil.innerHTML = p;
@@ -1437,7 +1470,7 @@ function desenhar() {
   const info = infoSecoes();
   const h = hoje();
   const ids = new Set(S.secoes.map((s) => String(s.id)));
-  if (!ids.has(S.pagina) && !['visao', 'secoes', 'concluidos', 'meses'].includes(S.pagina)) S.pagina = 'visao';
+  if (!ids.has(S.pagina) && !['visao', 'secoes', 'concluidos', 'meses'].concat(S.colEtq ? ['etiquetas'] : []).includes(S.pagina)) S.pagina = 'visao';
   desenharNav(info);
   // guarda o campo em uso (adicionar rápido) para continuar digitando depois de desenhar
   const ativo = document.activeElement;
@@ -1450,6 +1483,7 @@ function desenhar() {
   if (S.busca.trim()) html = paginaBusca(S.busca, info, h, S.ocultar);
   else if (S.pagina === 'visao') html = paginaInicio(info, h, S.ocultar);
   else if (S.pagina === 'secoes') html = paginaGerenciar(info);
+  else if (S.pagina === 'etiquetas') html = paginaEtiquetas();
   else if (S.pagina === 'concluidos') html = paginaConcluidos(info, h);
   else if (S.pagina === 'meses') html = paginaPorMes(info, h);
   else html = paginaSecao(secao(+S.pagina), info, h, S.ocultar);
@@ -1463,7 +1497,7 @@ function desenhar() {
   document.getElementById('ocultar').checked = S.ocultar;
   document.querySelectorAll('.seg [data-tema]').forEach((b) => b.setAttribute('aria-checked', b.dataset.tema === S.tema ? 'true' : 'false'));
   document.getElementById('btn-tema').innerHTML = mi(S.tema === 'claro' ? 'dark_mode' : 'light_mode');
-  const tit = S.busca.trim() ? 'Busca' : S.pagina === 'visao' ? 'Painel' : S.pagina === 'secoes' ? 'Seções' : S.pagina === 'concluidos' ? 'Concluídos' : S.pagina === 'meses' ? 'Por período' : rotuloCurto((secao(+S.pagina) || {}).nome || 'Painel');
+  const tit = S.busca.trim() ? 'Busca' : S.pagina === 'visao' ? 'Painel' : S.pagina === 'secoes' ? 'Seções' : S.pagina === 'etiquetas' ? 'Etiquetas' : S.pagina === 'concluidos' ? 'Concluídos' : S.pagina === 'meses' ? 'Por período' : rotuloCurto((secao(+S.pagina) || {}).nome || 'Painel');
   document.querySelector('.topo-t').textContent = tit;
   document.title = tit === 'Painel' ? 'Painel' : `${tit} · Painel`;
   marcarSalvando();
@@ -1657,7 +1691,7 @@ function dialogoItem(o) {
   const etqsItem = it ? etqsDe(it) : [];
   const ligada = (nome) => etqsItem.some((x) => chaveEtq(x) === chaveEtq(nome));
   const campoEtq = S.colEtq ? `<div class="campo campo-etq"><label for="f-etq">Etiquetas</label><input type="text" id="f-etq" name="etiqueta" value="${esc(etqsItem.join(', '))}" placeholder="${listaEtq.length ? 'Toque abaixo, ou escreva separando por vírgula' : 'Ex.: EDP, UNIP'}" autocomplete="off" enterkeyhint="done">`
-    + (listaEtq.length ? `<div class="etq-opcoes" role="group" aria-label="Etiquetas que você já usa">${listaEtq.map((e) => `<button type="button" class="mini etq-op${ligada(e.nome) ? ' on' : ''}" data-etq-op="${esc(e.nome)}" style="--c:${corEtq(e.nome)}" aria-pressed="${ligada(e.nome) ? 'true' : 'false'}"><b class="dot"></b>${esc(e.nome)}</button>`).join('')}</div>` : '')
+    + (listaEtq.length ? `<div class="etq-opcoes" role="group" aria-label="Etiquetas que você já usa">${listaEtq.map((e) => `<button type="button" class="mini etq-op${ligada(e.nome) ? ' on' : ''}" data-etq-op="${esc(e.nome)}" style="${estiloEtq(e.nome)}" aria-pressed="${ligada(e.nome) ? 'true' : 'false'}"><b class="dot"></b>${esc(e.nome)}</button>`).join('')}</div>` : '')
     + `</div>` : '';
   const podeAtivo = !pai && !(it && (it.paiK || it.feito));
   const semAtivo = (sid) => ['ativos', 'rotina'].includes((secao(sid) || {}).tipo);
@@ -1983,14 +2017,16 @@ function dialogoEtiqueta(nome) {
   const itens = S.itens.filter((i) => temEtq(i, nome));
   const semEsta = (i) => etqsDe(i).filter((x) => chaveEtq(x) !== k0);
   const atual = corEtq(nome);
-  const cores = ETQ_CORES.map((c, i) => `<label class="cor" style="--c:${c}"><input type="radio" name="cor" value="${c}"${c === atual ? ' checked' : ''} aria-label="Cor ${i + 1}"><span></span></label>`).join('');
+  const cores = ETQ_PALETAS.map((p) => `<label class="paleta"><input type="radio" name="cor" value="${p.c}"${p.c === atual ? ' checked' : ''}><i class="borda" aria-hidden="true"></i><span class="pill p-etq" style="${estiloEtq(null, p.c)}"><span class="pt">${esc(nome)}</span></span><small>${p.nome}</small></label>`).join('');
   const corpo = `<label class="campo"><span>Nome</span><input type="text" name="nome" value="${esc(nome)}" autocomplete="off" data-foco-pc></label>
-    <div class="campo"><span>Cor</span><div class="cores">${cores}</div></div>
+    <fieldset class="campo campo-paletas"><legend>Cor</legend><div class="paletas">${cores}</div></fieldset>
     <div class="erro" hidden></div>
     <div class="confirma" hidden></div>
     <div class="dlg-foot"><button type="button" class="btn perigo-t" data-r="remover">${mi('delete')}Remover</button><button type="submit" class="btn primary">${mi('check')}Salvar</button></div>`;
   abrirDialogo('Etiqueta', 'sell', corpo, (f) => {
     const salvarCores = (fn) => { const m = coresEtq(); fn(m); metaSet(ETQ_META, JSON.stringify(m)); };
+    // o nome digitado aparece em todas as amostras
+    f.elements.nome.addEventListener('input', () => { const t = f.elements.nome.value.trim() || nome; f.querySelectorAll('.paleta .pt').forEach((x) => { x.textContent = t; }); });
     f.addEventListener('click', (e) => {
       const b = e.target.closest('[data-r]');
       if (!b) return;

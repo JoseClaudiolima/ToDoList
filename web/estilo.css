@@ -658,6 +658,9 @@ html[data-tema="escuro"] input[type=date]::-webkit-calendar-picker-indicator { f
 /* etiquetas */
 .pill.p-etq { background: color-mix(in srgb, var(--c) 14%, transparent); color: color-mix(in srgb, var(--c) 55%, var(--text)); border-color: transparent; font-weight: 600; }
 html[data-tema="escuro"] .pill.p-etq { color: color-mix(in srgb, var(--c) 70%, var(--text)); }
+/* paletas prontas: fundo e letra escolhidos para o claro e para o escuro */
+.pill.p-etq[style*="--eb:"] { background: var(--eb); color: var(--ef); }
+html[data-tema="escuro"] .pill.p-etq[style*="--eb:"] { background: var(--ebe); color: var(--efe); }
 .filtro-etq { display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 2px 4px; margin: 0 0 12px; }
 @media (max-width: 768px) { .filtro-etq { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; } }
 .filtro-etq::-webkit-scrollbar { display: none; }
@@ -668,13 +671,7 @@ html[data-tema="escuro"] .pill.p-etq { color: color-mix(in srgb, var(--c) 70%, v
 .fe:hover { color: var(--text); border-color: color-mix(in srgb, var(--c, var(--accent)) 40%, var(--border)); }
 .fe.on { background: color-mix(in srgb, var(--c, var(--accent)) 14%, var(--surface)); border-color: color-mix(in srgb, var(--c, var(--accent)) 45%, transparent); color: var(--text); }
 .sr-n { color: var(--muted); font-size: 13px; }
-.cores { display: flex; flex-wrap: wrap; gap: 10px; }
-.cor { position: relative; width: 32px; height: 32px; cursor: pointer; }
-.cor input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
-.cor span { display: block; width: 100%; height: 100%; border-radius: 50%; background: var(--c); box-shadow: inset 0 0 0 1px rgba(0,0,0,.08); }
-.cor input:checked + span { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--c); }
-.cor input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 4px; }
-@media (max-width: 768px) { .fe { min-height: 38px; padding: 0 14px; font-size: 14px; } .cor { width: 38px; height: 38px; } }
+@media (max-width: 768px) { .fe { min-height: 38px; padding: 0 14px; font-size: 14px; } }
 
 /* Novo item: tudo aberto, bolinha nos obrigatórios */
 .obg { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); margin-left: 6px; vertical-align: 2px; opacity: .85; }
@@ -756,3 +753,21 @@ html[data-tema="escuro"] .p-ativo { color: var(--warn-text); }
 .campo-data .seg-data { flex-wrap: wrap; }
 .campo-data .seg-data button { flex: 1 1 auto; }
 .mes-ano select[name=semestre] { flex: 1; min-width: 0; }
+/* Gerenciar etiquetas */
+button.erow { width: 100%; text-align: left; font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+button.erow .ib { flex: none; }
+button.erow:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.campo-paletas { border: 0; padding: 0; margin: 0; }
+.campo-paletas > legend { color: var(--text-2); font-size: 13px; font-weight: 500; padding: 0; margin-bottom: 6px; }
+.paletas { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.paleta { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 4px 8px; border-radius: 12px; border: 1px solid var(--border); cursor: pointer; min-width: 0; }
+.paleta:hover { background: var(--hover); }
+.paleta input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.paleta .pill, .erow .pill { max-width: 100%; min-width: 0; }
+.p-etq .pt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.paleta small { color: var(--muted); font-size: 11px; }
+.paleta .borda { position: absolute; inset: -1px; border-radius: 12px; pointer-events: none; }
+.paleta input:checked ~ .borda { border: 2px solid var(--accent); }
+.paleta input:checked ~ small { color: var(--text); font-weight: 600; }
+.paleta input:focus-visible ~ .borda { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (max-width: 768px) { .paletas { grid-template-columns: repeat(3, minmax(0, 1fr)); } .paleta { padding: 12px 4px 10px; } }

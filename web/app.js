@@ -835,8 +835,40 @@ function paginaInicio(info, h, ocultar) {
 
   // o que foi posto em Ativos agora continua na Agenda, com um destaque (só os itens da própria seção Ativos e da Rotina ficam fora)
   html += cartaoAgendaInicio(info, h, ativos.concat(rotina), nomeSec);
+  html += cartao30Dias(info, h, todosAtivos.concat(ativosTodos, rotina), nomeSec, ocultar);
   html += `</div>`;
   return html;
+}
+
+/** O que vem nos próximos 30 dias, sem repetir o que já está em Ativos agora ou na Agenda (até 7 dias).
+ *  Com dia: do 8º ao 30º dia. Só o mês: o mês que vem (os deste mês ficam na Agenda). Semestre: no último mês dele. Ano: em Dezembro. */
+function itens30Dias(h, fora) {
+  const lim7 = iso(somaDias(h, 7)), lim30 = iso(somaDias(h, 30));
+  const mesQV = isoMes(new Date(h.getFullYear(), h.getMonth() + 1, 1));
+  const out = [];
+  for (const it of S.itens) {
+    if ((it.feito && !recemMarcados.has(it._k)) || fora.includes(it)) continue;
+    const d = paraData(it.data);
+    if (d) { const k = it.data.slice(0, 10); if (k > lim7 && k <= lim30) out.push(it); continue; }
+    const m = paraMes(it.data);
+    if (m) { if (isoMes(m) === mesQV) out.push(it); continue; } // os deste mês já estão na Agenda, em "Este mês"
+    const pp = paraPeriodo(it.data);
+    if (pp && isoMes(h) === isoMes(new Date(pp.fim.getFullYear(), pp.fim.getMonth() - 1, 1))) out.push(it);
+  }
+  return out.sort(porDataHora);
+}
+function cartao30Dias(info, h, fora, nomeSec, ocultar) {
+  const todos = itens30Dias(h, fora);
+  const vis = todos.filter((i) => !(ocultar && i.feito));
+  const comDia = vis.filter((i) => paraData(i.data)), semDia = vis.filter((i) => !paraData(i.data));
+  const linha = (it) => linhaHTML(it, h, { mover: false, sub: false, info: info[it.secao_id], nomeSecao: nomeSec(it), mostrarPai: true });
+  const fim = somaDias(h, 30), pend = todos.filter((i) => !i.feito).length;
+  let html = `<section class="card card-30${classeDobra('i:30d')}">` + cabecalhoCard('Próximos 30 dias', 'date_range', '#6366F1',
+    pend ? `<span class="count">${pend}</span>` : '', `O que vem depois da Agenda, até ${pad(fim.getDate())}/${pad(fim.getMonth() + 1)}`, 'i:30d');
+  if (!vis.length) return html + vazio('Nada marcado para os próximos 30 dias', 'event_available', 'Prazos do 8º ao 30º dia, do mês que vem e de fim de semestre ou ano aparecem aqui.') + `</section>`;
+  html += comDia.map((it) => linha(it)).join('');
+  if (semDia.length) html += (comDia.length ? `<div class="g-dia"><b>Sem dia marcado</b><span>mês, semestre ou ano</span></div>` : '') + semDia.map((it) => linha(it)).join('');
+  return html + `</section>`;
 }
 
 /** Agenda do Início: próximos 7 dias por dia, com os prazos do painel, os eventos do Google e um campo para adicionar. */

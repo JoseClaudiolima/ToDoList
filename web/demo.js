@@ -58,6 +58,7 @@
       { id: 5, nome: 'Estudos: Inglês', descricao: null, tipo: 'normal', ordem: 5 },
       { id: 6, nome: 'Agenda', descricao: 'compromissos com data', tipo: 'agenda', ordem: 6 },
       { id: 7, nome: 'Ideias', descricao: 'para um dia', tipo: 'ideias', ordem: 7 },
+      { id: 8, nome: 'Projetos', descricao: 'cada projeto com as suas atividades', tipo: 'projetos', ordem: 8 },
     ];
     let id = 0;
     const it = (secao_id, titulo, o) => Object.assign({ id: ++id, secao_id, subsecao: null, titulo, notas: null, data: null, etiqueta: null, feito: 0,
@@ -91,7 +92,16 @@
     ];
     itens.push(it(4, 'Rascunho do texto', { subsecao: 'Site', parent_id: 11, feito: 1, feito_em: T }));
     itens.push(it(4, 'Escolher a foto', { subsecao: 'Site', parent_id: 11 }));
-    return { secoes, itens, meta: [{ chave: 'nome', valor: 'Alex' }] };
+    // seção de Projetos: o projeto é o card, as atividades são as tarefas (com subtópicos em vários níveis)
+    const p = (titulo, sub, o) => { const x = it(8, titulo, Object.assign({ subsecao: sub }, o || {})); itens.push(x); return x.id; };
+    const mud = 'Mudança de apartamento', app = 'App de receitas';
+    const transp = p('Pesquisar transportadoras', mud);
+    const orc = p('Pedir três orçamentos', mud, { parent_id: transp });
+    p('Comparar os preços', mud, { parent_id: orc });
+    p('Separar o que doar', mud, { etiqueta: 'Casa, Família' });
+    p('Desenhar as telas', app, { etiqueta: 'Estudo' });
+    p('Montar o banco de dados', app);
+    return { secoes, itens, meta: [{ chave: 'nome', valor: 'Alex' }, { chave: 'projetos', valor: JSON.stringify({ 8: [mud, app, 'Viagem de julho'] }) }] };
   }
 
   /** Um cliente falso com a mesma cara do supabase-js (só o que o painel usa). */

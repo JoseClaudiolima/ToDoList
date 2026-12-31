@@ -4,7 +4,7 @@
   "description": "Organização pessoal",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#F8F5EF",
+  "background_color": "#F6F1E8",
   "theme_color": "#2F6F66",
   "icons": [
     { "src": "icones/icone-192.png", "sizes": "192x192", "type": "image/png" },

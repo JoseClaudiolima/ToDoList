@@ -248,6 +248,16 @@ function descendentes(it) { const out = []; const ir = (x) => { for (const f of 
 /** Nível do item: 0 é atividade principal, 1 é subtópico, 2 é subtópico de subtópico… */
 function nivelDe(it) { let n = 0, x = it; while (x && x.paiK && n < 20) { x = porK.get(x.paiK); n++; } return n; }
 const ehProjetos = (sid) => (secao(sid) || {}).tipo === 'projetos';
+/** Item da Agenda com dia certo entre hoje e daqui a 7 dias: entra sozinho em Ativos agora (só na tela, nada é gravado). */
+function ativoAuto(it) {
+  if (!it || it.paiK || (secao(it.secao_id) || {}).tipo !== 'agenda') return false;
+  const d = paraData(it.data);
+  if (!d) return false;
+  const h = hoje(), k = iso(d);
+  return k >= iso(h) && k <= iso(somaDias(h, 7));
+}
+/** Está em Ativos agora: escolhido por você ou entrou sozinho pela data. */
+const emAtivosAgora = (it) => S.foco.includes(it._k) || ativoAuto(it);
 /** Fora dos Projetos só existe um nível de subtópico: quem estiver mais fundo passa a ficar direto no item principal. */
 function achatar(sid) {
   if (ehProjetos(sid)) return;
@@ -612,7 +622,8 @@ function htmlItem(it, h, o) {
     if (fs.length) { const fe = fs.filter((x) => x.feito).length; partes.push(`<span class="pill${fe === fs.length ? ' p-ok' : ''}">${mi('subdirectory_arrow_right')}${fe} de ${plural(fs.length, 'subtópico', 'subtópicos')}</span>`); }
   }
   for (const e of etqsDe(it)) partes.push(pilulaEtq(e));
-  if (op.marcaAtivo && !feito && S.foco.includes(it._k)) partes.push(`<span class="pill p-ativo" title="Também aparece em Ativos agora, no Início">${mi('bolt')}Ativos agora</span>`);
+  if (op.tambemAtivo && !feito) partes.push(`<span class="pill p-ativo" title="Este item também está em Ativos agora">${mi('bolt')}Também em Ativos agora</span>`);
+  if (op.marcaAtivo && !feito && emAtivosAgora(it)) partes.push(`<span class="pill p-ativo" title="Também aparece em Ativos agora, no Início">${mi('bolt')}Ativos agora</span>`);
   if (op.nomeSecao && op.info) partes.push(`<span class="pill p-sec" style="--c:${op.info.cor}"><b class="dot"></b>${esc(op.nomeSecao)}</span>`);
   const pai = op.mostrarPai && it.paiK ? porK.get(it.paiK) : null;
   if (pai) partes.push(`<span class="pill p-neutral">${mi('subdirectory_arrow_right')}${esc(pai.titulo.slice(0, 40))}${pai.titulo.length > 40 ? '…' : ''}</span>`);
@@ -628,11 +639,11 @@ function linhaHTML(it, h, o) {
   const op = o || {};
   const mover = op.mover !== false, sub = op.sub === false ? false : podeTerSub(it);
   const nivel = op.nivel || (op.filho ? 1 : 0);
-  const extra = (it._k === destaque ? ' novo' : '') + (it._k === acabouDeMarcar ? ' marcou' : '');
+  const extra = (it._k === destaque ? ' novo' : '') + (it._k === acabouDeMarcar ? ' marcou' : '') + (op.tambemAtivo && !it.feito ? ' em-ativo' : '');
   return `<div class="row${op.filho ? ' filho' : ''}${extra}" data-k="${it._k}" data-n="${nivel}"${nivel > 1 ? ` style="--n:${nivel}"` : ''}>`
     + (mover ? `<span class="alca" data-alca aria-hidden="true" title="Arraste para mudar a ordem">${mi('drag_indicator')}</span>` : '')
     + `<button class="ck${it.feito ? ' on' : ''}" data-act="check" role="checkbox" aria-checked="${it.feito ? 'true' : 'false'}" aria-label="${it.feito ? 'Reabrir' : 'Concluir'}: ${esc(it.titulo)}">${ICONE_CHECK}</button>`
-    + htmlItem(it, h, { info: op.info, nomeSecao: op.nomeSecao, semData: op.semData, mostrarPai: op.mostrarPai, mostrarSemanal: !(op.info && op.info.tipo === 'rotina'), marcaAtivo: op.marcaAtivo })
+    + htmlItem(it, h, { info: op.info, nomeSecao: op.nomeSecao, semData: op.semData, mostrarPai: op.mostrarPai, mostrarSemanal: !(op.info && op.info.tipo === 'rotina'), marcaAtivo: op.marcaAtivo, tambemAtivo: op.tambemAtivo })
     + `<div class="acts">`
     + (sub ? `<button class="ib so-pc" data-act="sub" title="Adicionar subtópico">${mi('subdirectory_arrow_right')}</button>` : '')
     + `<button class="ib" data-act="editar" title="Editar, mover ou excluir">${mi('more_horiz')}</button>`
@@ -704,7 +715,9 @@ function paginaInicio(info, h, ocultar) {
   const fim7 = somaDias(h, 7);
   const seg = segundaDaSemana(h);
   const secAtivos = S.secoes.find((s) => s.tipo === 'ativos');
-  const foco = S.foco.map((k) => porK.get(k)).filter((i) => i && !ativosTodos.includes(i) && aindaHoje(i));
+  const escolhidos = S.foco.map((k) => porK.get(k)).filter(Boolean);
+  const automaticos = S.itens.filter((i) => ativoAuto(i) && !escolhidos.includes(i));
+  const foco = escolhidos.concat(automaticos).filter((i) => !ativosTodos.includes(i) && aindaHoje(i));
   const revisou = metaGet(REVISAO) === iso(seg);
   const nomeSec = (it) => rotuloCurto((secao(it.secao_id) || {}).nome);
 
@@ -730,7 +743,8 @@ function paginaInicio(info, h, ocultar) {
       if (!doBloco.length) continue;
       const grupos = [];
       for (const x of S.itens.filter((i) => i.secao_id === sc.id && !i.paiK).sort(porOrdem)) if (!grupos.includes(x.subsecao || '')) grupos.push(x.subsecao || '');
-      doBloco.sort((a, b) => (grupos.indexOf(a.subsecao || '') - grupos.indexOf(b.subsecao || '')) || porOrdem(a, b));
+      if (sc.tipo === 'agenda') doBloco.sort((a, b) => String(a.data || '9').localeCompare(String(b.data || '9')) || porOrdem(a, b));
+      else doBloco.sort((a, b) => (grupos.indexOf(a.subsecao || '') - grupos.indexOf(b.subsecao || '')) || porOrdem(a, b));
       const cor = (info[sc.id] || {}).cor || 'var(--accent)';
       html += `<div class="bloco-at"><div class="bloco-t" style="--c:${cor}"><b class="dot"></b>${esc(rotuloCurto(sc.nome))}</div>`
         + doBloco.map((it) => linhaHTML(it, h, { sub: false, info: info[it.secao_id] })).join('') + `</div>`;
@@ -750,7 +764,8 @@ function paginaInicio(info, h, ocultar) {
   else html += vazio('Sem rotina ainda', 'autorenew', 'Adicione na seção Rotina o que se repete toda semana.');
   html += `</section>`;
 
-  html += cartaoAgendaInicio(info, h, ativos.concat(foco, rotina), nomeSec);
+  // o que foi posto em Ativos agora continua na Agenda, com um destaque (só os itens da própria seção Ativos e da Rotina ficam fora)
+  html += cartaoAgendaInicio(info, h, ativos.concat(rotina), nomeSec);
   html += `</div>`;
   return html;
 }
@@ -778,9 +793,10 @@ function cartaoAgendaInicio(info, h, mostrados, nomeSec) {
   let corpo = '';
   // itens da própria Agenda não precisam da pílula "Agenda" aqui
   const opSec = (it) => (info[it.secao_id] && info[it.secao_id].tipo === 'agenda' ? null : nomeSec(it));
+  const emAtivo = (it) => emAtivosAgora(it);
   if (atrasados.length) {
     corpo += `<div class="g-dia ag-atr"><b>Atrasados</b></div>`;
-    for (const it of atrasados) corpo += linhaHTML(it, h, { mover: false, sub: false, info: info[it.secao_id], nomeSecao: opSec(it) });
+    for (const it of atrasados) corpo += linhaHTML(it, h, { mover: false, sub: false, info: info[it.secao_id], nomeSecao: opSec(it), tambemAtivo: emAtivo(it) });
   }
   for (let n = 0; n <= 7; n++) {
     const d = somaDias(h, n), k = iso(d);
@@ -788,11 +804,11 @@ function cartaoAgendaInicio(info, h, mostrados, nomeSec) {
     if (!its.length) continue;
     const rot = n === 0 ? 'Hoje' : n === 1 ? 'Amanhã' : DIAS[diaSemana(d)].split('-')[0];
     corpo += `<div class="g-dia"><b>${rot[0].toUpperCase() + rot.slice(1)}</b><span>${pad(d.getDate())}/${pad(d.getMonth() + 1)}</span></div>`;
-    for (const it of its) corpo += linhaHTML(it, h, { mover: false, sub: false, semData: true, info: info[it.secao_id], nomeSecao: opSec(it) });
+    for (const it of its) corpo += linhaHTML(it, h, { mover: false, sub: false, semData: true, info: info[it.secao_id], nomeSecao: opSec(it), tambemAtivo: emAtivo(it) });
   }
   if (doMes.length) {
     corpo += `<div class="g-dia"><b>Este mês</b><span>${MESES[h.getMonth()]}, sem dia marcado</span></div>`;
-    for (const it of doMes) corpo += linhaHTML(it, h, { mover: false, sub: false, semData: true, info: info[it.secao_id], nomeSecao: opSec(it) });
+    for (const it of doMes) corpo += linhaHTML(it, h, { mover: false, sub: false, semData: true, info: info[it.secao_id], nomeSecao: opSec(it), tambemAtivo: emAtivo(it) });
   }
   if (!corpo) corpo = `<div class="home-livre">Nada marcado nos próximos 7 dias.</div>`;
   const secAg = S.secoes.find((x) => x.tipo === 'agenda');
@@ -1543,7 +1559,7 @@ function dialogoItem(o) {
       + `<button type="button" class="chip-b ok" data-r="feito">${mi(it.feito ? 'undo' : 'check_circle')}${it.feito ? 'Reabrir' : 'Concluir'}</button>`;
     if (tipo !== 'ativos' && tipo !== 'rotina' && !it.paiK) {
       const noFoco = S.foco.includes(it._k);
-      b += `<button type="button" class="chip-b foco" data-r="foco">${mi('bolt')}${noFoco ? 'Tirar de Ativos agora' : 'Pôr em Ativos agora'}</button>`;
+      if (noFoco || !ativoAuto(it)) b += `<button type="button" class="chip-b foco" data-r="foco">${mi('bolt')}${noFoco ? 'Tirar de Ativos agora' : 'Pôr em Ativos agora'}</button>`;
     }
     const podeSub = podeTerSub(it);
     b += (podeSub ? `<button type="button" class="chip-b" data-r="sub">${mi('subdirectory_arrow_right')}Subtópico</button>` : '')
@@ -1595,7 +1611,8 @@ function dialogoItem(o) {
     + `</div>` : '';
   const podeAtivo = !pai && !(it && (it.paiK || it.feito));
   const semAtivo = (sid) => ['ativos', 'rotina'].includes((secao(sid) || {}).tipo);
-  const campoAtivo = podeAtivo ? `<label class="toggle campo-ativo"${semAtivo(secId) ? ' hidden' : ''} title="O item continua na seção dele e também aparece em Ativos agora, no Início."><input type="checkbox" name="ativo"${it && S.foco.includes(it._k) ? ' checked' : ''}><span class="tg"></span>Mostrar em Ativos agora</label>` : '';
+  const campoAtivo = podeAtivo ? `<label class="toggle campo-ativo"${semAtivo(secId) ? ' hidden' : ''} title="O item continua na seção dele e também aparece em Ativos agora, no Início."><input type="checkbox" name="ativo"${it && S.foco.includes(it._k) ? ' checked' : ''}><span class="tg"></span>Mostrar em Ativos agora</label>`
+    + (it && ativoAuto(it) ? `<small class="campo-dica dica-auto">Já aparece em Ativos agora sozinho enquanto a data estiver nos próximos 7 dias. Ligue para ficar lá mesmo depois.</small>` : '') : '';
   // versão "tudo aberto": todos os campos à vista, na ordem do protótipo aprovado
   const tipoIni = dataAtual ? 'dia' : mesAtual ? 'mes' : 'sem';
   const detalhes = `<div class="duas">${campoSecao}${campoGrupo}</div>
@@ -1633,6 +1650,8 @@ function dialogoItem(o) {
     function mostrarAtivo() {
       const ca = f.querySelector('.campo-ativo');
       if (ca) ca.hidden = semAtivo(secId) || !!(f.elements.dentro && f.elements.dentro.value);
+      const da = f.querySelector('.dica-auto');
+      if (da && ca) da.hidden = ca.hidden;
     }
     if (f.elements.dentro) f.elements.dentro.addEventListener('change', mostrarAtivo);
     // Ctrl+Enter (ou Cmd+Enter no Mac) faz o mesmo que o botão Adicionar/Salvar, até dentro de Notas
@@ -1820,7 +1839,7 @@ function dialogoFoco() {
     corpo += `<details class="exp"${nSel || s.tipo === 'analise' ? ' open' : ''}><summary><span>${esc(s.nome)}</span><span class="exp-n" data-sec="${s.id}">${nSel ? `${nSel} no foco` : ''}</span>${mi('expand_more', 'exp-seta')}</summary><div class="exp-c">`;
     for (const i of itens) {
       const d = paraData(i.data);
-      corpo += `<label class="cb-linha"><input type="checkbox" value="${i._k}" data-sec="${s.id}"${S.foco.includes(i._k) ? ' checked' : ''}><span class="cb"></span><span>${esc(i.titulo)}${d ? `<small> · ${dataCurta(d)}</small>` : ''}</span></label>`;
+      corpo += `<label class="cb-linha"><input type="checkbox" value="${i._k}" data-sec="${s.id}"${S.foco.includes(i._k) ? ' checked' : ''}><span class="cb"></span><span>${esc(i.titulo)}${d ? `<small> · ${dataCurta(d)}</small>` : ''}${ativoAuto(i) && !S.foco.includes(i._k) ? `<small> · já em Ativos agora pela data</small>` : ''}</span></label>`;
     }
     corpo += `</div></details>`;
   }

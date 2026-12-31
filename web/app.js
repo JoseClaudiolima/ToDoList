@@ -1303,7 +1303,19 @@ function fecharDialogo(doVoltar) {
   };
   if (d.open && animar()) { d.classList.add('fechando'); setTimeout(terminar, 150); } else terminar();
 }
-dlg().addEventListener('click', (e) => { if (e.target === dlg()) fecharDialogo(); });
+// Fecha só com um clique de verdade no fundo escuro: o toque tem que começar e terminar fora da janela.
+// Assim, arrastar uma seleção de texto para fora, ou clicar na barra de rolagem, não fecha mais.
+function foraDaJanela(e) {
+  const r = dlg().getBoundingClientRect();
+  return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+}
+let comecouFora = false;
+dlg().addEventListener('pointerdown', (e) => { comecouFora = e.target === dlg() && foraDaJanela(e); });
+dlg().addEventListener('click', (e) => {
+  const fechar = comecouFora && e.target === dlg() && foraDaJanela(e);
+  comecouFora = false;
+  if (fechar) fecharDialogo();
+});
 dlg().addEventListener('cancel', (e) => { e.preventDefault(); fecharDialogo(); });
 
 const SEM_GRUPO = '__sem__', NOVO_GRUPO = '__novo__';

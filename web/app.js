@@ -188,22 +188,27 @@ function extrairData(texto, h) {
 // As cores escolhidas ficam no meta 'etiquetas_cores'.
 // 12 paletas prontas, que combinam com o Bege quente: cor de base (bolinha), e fundo + letra no claro e no escuro.
 const ETQ_PALETAS = [
-  { id: 'terracota', nome: 'Terracota', c: '#C2410C', claro: ['#FBE3D6', '#8F2F0A'], escuro: ['#4A2516', '#F5B999'] },
-  { id: 'ambar', nome: 'Âmbar', c: '#B45309', claro: ['#FAEBC8', '#7E4507'], escuro: ['#43301A', '#F2C97D'] },
+  { id: 'vinho', nome: 'Vinho', c: '#9B2C2C', claro: ['#F6DCDA', '#7A1C1C'], escuro: ['#431D1D', '#F3AAA6'] },
+  { id: 'vermelho', nome: 'Vermelho', c: '#DC2626', claro: ['#FFD9D6', '#B4141A'], escuro: ['#551414', '#FF9A94'] },
+  { id: 'laranja', nome: 'Laranja', c: '#EA580C', claro: ['#FFE0C7', '#A63A06'], escuro: ['#5A2508', '#FFB37A'] },
+  { id: 'amarelo', nome: 'Amarelo-sol', c: '#CA8A04', claro: ['#FFF0A8', '#7A5A00'], escuro: ['#4D3D05', '#FFDD55'] },
   { id: 'oliva', nome: 'Oliva', c: '#65731F', claro: ['#ECEFCF', '#47530F'], escuro: ['#333A1E', '#CBD68C'] },
   { id: 'salvia', nome: 'Sálvia', c: '#3F7D57', claro: ['#DDEEDF', '#2B5C3F'], escuro: ['#1F3A2A', '#9FD3B0'] },
-  { id: 'petroleo', nome: 'Petróleo', c: '#2F6F66', claro: ['#D6ECE8', '#1F534C'], escuro: ['#17332F', '#8FD1C6'] },
-  { id: 'ardosia', nome: 'Ardósia', c: '#5B6B7A', claro: ['#E4E7EA', '#3B4A59'], escuro: ['#262C32', '#B4C0CC'] },
+  { id: 'turquesa', nome: 'Turquesa', c: '#0891B2', claro: ['#C8F1F8', '#0B6477'], escuro: ['#0B3A46', '#6FE0F5'] },
   { id: 'azul', nome: 'Azul', c: '#2563A8', claro: ['#DCE8F7', '#1C4A80'], escuro: ['#1B2C44', '#9CC2EE'] },
   { id: 'indigo', nome: 'Índigo', c: '#5B4FC4', claro: ['#E6E3F8', '#40359A'], escuro: ['#2A2647', '#BDB4F2'] },
   { id: 'ameixa', nome: 'Ameixa', c: '#8E4A8C', claro: ['#F1E1EF', '#6C366A'], escuro: ['#3A2339', '#E0B2DD'] },
-  { id: 'rosa', nome: 'Rosa antigo', c: '#B5476A', claro: ['#F7E0E7', '#8C3250'], escuro: ['#42222D', '#F0AFC3'] },
-  { id: 'vinho', nome: 'Vinho', c: '#9B2C2C', claro: ['#F6DCDA', '#7A1C1C'], escuro: ['#431D1D', '#F3AAA6'] },
+  { id: 'magenta', nome: 'Magenta', c: '#C026D3', claro: ['#F9D5FB', '#8E1C9C'], escuro: ['#4A1652', '#F2A3FA'] },
   { id: 'grafite', nome: 'Grafite', c: '#57534E', claro: ['#DCD6CF', '#38342F'], escuro: ['#3D3935', '#E0DAD2'] },
 ];
 // cores da versão anterior: continuam sorteando do mesmo jeito e viram a paleta mais parecida
 const ETQ_CORES = ['#0EA5E9', '#8B5CF6', '#F97316', '#10B981', '#EC4899', '#EAB308', '#6366F1', '#14B8A6', '#EF4444', '#64748B'];
-const ETQ_ANTIGAS = { '#0ea5e9': 'azul', '#8b5cf6': 'ameixa', '#f97316': 'terracota', '#10b981': 'salvia', '#ec4899': 'rosa', '#eab308': 'ambar', '#6366f1': 'indigo', '#14b8a6': 'oliva', '#ef4444': 'vinho', '#64748b': 'ardosia' };
+const ETQ_ANTIGAS = {
+  // as 10 cores da primeira versão
+  '#0ea5e9': 'azul', '#8b5cf6': 'ameixa', '#f97316': 'laranja', '#10b981': 'salvia', '#ec4899': 'magenta', '#eab308': 'amarelo', '#6366f1': 'indigo', '#14b8a6': 'turquesa', '#ef4444': 'vermelho', '#64748b': 'grafite',
+  // paletas que saíram: viram a vizinha mais parecida
+  '#c2410c': 'laranja', '#b45309': 'laranja', '#2f6f66': 'turquesa', '#4a6a8a': 'azul', '#5b6b7a': 'azul', '#b5476a': 'magenta',
+};
 function paletaDaCor(c) {
   const k = String(c || '').toLowerCase();
   const id = ETQ_ANTIGAS[k];

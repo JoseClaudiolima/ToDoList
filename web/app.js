@@ -1104,7 +1104,7 @@ function paginaGerenciar(info) {
     const inf = info[s.id];
     const [f, t] = progresso(s.id);
     const n = S.itens.filter((i) => i.secao_id === s.id).length;
-    html += `<div class="srow" data-sec="${s.id}"><div class="sr"><span class="pr-ic lg" style="--c:${inf.cor}">${mi(inf.icone)}</span><div><div class="sr-t">${esc(s.nome)}</div>`
+    html += `<div class="srow" data-sec="${s.id}"><span class="alca" data-alca-sec aria-hidden="true" title="Arraste para mudar a ordem">${mi('drag_indicator')}</span><div class="sr"><span class="pr-ic lg" style="--c:${inf.cor}">${mi(inf.icone)}</span><div><div class="sr-t">${esc(s.nome)}</div>`
       + `<div class="sr-s"><span class="pill p-sec" style="--c:${inf.cor}"><b class="dot"></b>${esc(inf.rotulo)}</span><span>${plural(n, 'item', 'itens')}${s.tipo === 'ideias' ? '' : ` · ${f}/${t} concluídos`}</span>`
       + (s.descricao ? `<span class="sr-d">${esc(s.descricao)}</span>` : '') + `</div></div></div>`
       + `<div class="sacts"><button class="ib" data-act="sec-subir" title="Subir"${idx === 0 ? ' disabled' : ''}>${mi('keyboard_arrow_up')}</button>`
@@ -1962,6 +1962,18 @@ function moverSecao(secId, direcao) {
   lst.forEach((s, pos) => { if (s.ordem !== pos + 1) { s.ordem = pos + 1; gravar(() => sb.from('secoes').update({ ordem: s.ordem }).eq('id', s.id)); } });
   S.secoes = lst;
 }
+/** Põe a seção antes ou depois de outra (arrastar no PC) e renumera a ordem. */
+function moverSecaoPara(secId, alvoId, depois) {
+  const lst = S.secoes.filter((s) => s.id !== secId);
+  const sec = S.secoes.find((s) => s.id === secId);
+  const j = lst.findIndex((s) => s.id === alvoId);
+  if (!sec || j < 0) return false;
+  lst.splice(depois ? j + 1 : j, 0, sec);
+  if (lst.every((s, pos) => s === S.secoes[pos])) return false;
+  lst.forEach((s, pos) => { if (s.ordem !== pos + 1) { s.ordem = pos + 1; gravar(() => sb.from('secoes').update({ ordem: s.ordem }).eq('id', s.id)); } });
+  S.secoes = lst;
+  return true;
+}
 
 // ------------------------------------------------------------------ cliques e teclas
 let eventosLigados = false;
@@ -2057,6 +2069,18 @@ function ligarEventos() {
     arr = null;
   };
   app.addEventListener('pointerdown', (e) => {
+    const als = e.target.closest('[data-alca-sec]');
+    if (als && e.pointerType !== 'touch' && e.button === 0) {
+      const row = als.closest('.srow[data-sec]');
+      const alvos = [...app.querySelectorAll('.srow[data-sec]')].filter((r) => r !== row);
+      if (!row || !alvos.length) return;
+      e.preventDefault();
+      arr = { sec: +row.dataset.sec, row, alvos, alvo: null, depois: false };
+      row.classList.add('arrastando');
+      document.body.classList.add('arrastando-lista');
+      try { als.setPointerCapture(e.pointerId); } catch (er) { /* sem captura */ }
+      return;
+    }
     const al = e.target.closest('[data-alca]');
     if (!al || e.pointerType === 'touch' || e.button !== 0) return;
     const row = al.closest('.row[data-k]'), it = row && porK.get(+row.dataset.k);
@@ -2071,7 +2095,7 @@ function ligarEventos() {
     try { al.setPointerCapture(e.pointerId); } catch (er) { /* sem captura */ }
   });
   // a linha de "soltar depois" vai abaixo dos subtópicos do alvo, onde o item cai de verdade
-  const ultimoDoAlvo = (r) => { const n = +r.dataset.n || 0; let u = r; while (u.nextElementSibling && u.nextElementSibling.classList.contains('row') && (+u.nextElementSibling.dataset.n || 0) > n) u = u.nextElementSibling; return u; };
+  const ultimoDoAlvo = (r) => { if (!r.classList.contains('row')) return r; const n = +r.dataset.n || 0; let u = r; while (u.nextElementSibling && u.nextElementSibling.classList.contains('row') && (+u.nextElementSibling.dataset.n || 0) > n) u = u.nextElementSibling; return u; };
   app.addEventListener('pointermove', (e) => {
     if (!arr) return;
     if (!arr.row.isConnected) { limparArr(); return; }
@@ -2089,8 +2113,9 @@ function ligarEventos() {
   app.addEventListener('pointerup', () => {
     if (!arr) return;
     if (!arr.row.isConnected) { limparArr(); return; }
-    const { it, alvo, depois } = arr;
+    const { it, sec, alvo, depois } = arr;
     limparArr();
+    if (sec) { if (alvo && moverSecaoPara(sec, +alvo.dataset.sec, depois)) desenhar(); return; }
     if (alvo && reordenar(it, porK.get(+alvo.dataset.k), depois)) { destaque = it._k; desenhar(); }
   });
   app.addEventListener('pointercancel', limparArr);

@@ -1157,7 +1157,7 @@ function paginaGerenciar(info) {
 const G = { carregando: false, token: null, expira: 0, cliente: null, sincronizadoEm: null };
 const G_MAPA = 'google_sync';
 const G_ESCOPO = 'https://www.googleapis.com/auth/calendar.readonly';
-const G_DIAS = 7; // a sincronização traz hoje e os próximos 7 dias
+const G_DIAS = 30; // a sincronização traz hoje e os próximos 30 dias (os dos próximos 7 entram sozinhos em Ativos agora)
 const temGoogle = () => !!(googleId() || DEMO_ATIVO);
 function botaoSync(classe) {
   const quando = G.sincronizadoEm ? `<span class="b-sync-q"> · ${hora(G.sincronizadoEm)}</span>` : '';
@@ -1294,7 +1294,7 @@ async function sincronizarGoogle() {
     if (!dd) { delete mapa[id]; continue; } // passou a ser "só o mês" ou ficou sem data: não é mais da sincronização
     const dia = iso(dd);
     if (dia < hIso) { delete mapa[id]; continue; } // já passou: fica como está
-    // sumiu do Google (apagado ou mudou para depois dos 7 dias): sai daqui, a não ser que já esteja concluído
+    // sumiu do Google (apagado ou mudou para depois dos 30 dias): sai daqui, a não ser que já esteja concluído
     if (!res.falhas && !it.feito && dia <= fIso) { excluirItem(it); delete mapa[id]; tirados++; }
   }
   salvarMapaGoogle();

@@ -199,6 +199,8 @@
       { id: 'pt-br.brazilian#holiday@group.v.calendar.google.com|3', titulo: 'Feriado', inicio: dataRel(3), fim: dataRel(4), diaInteiro: true, agenda: 'Feriados no Brasil', cor: '#0B8043' },
       { id: 'demo|5', titulo: 'Mutirão no bairro', inicio: dataRel(2), fim: dataRel(3), diaInteiro: true, agenda: 'Pessoal', cor: '#0B8043' },
       { id: 'demo|4', titulo: 'Almoço com a família', inicio: em(5, 12, 30), fim: em(5, 14, 0), diaInteiro: false, agenda: 'Pessoal', cor: '#F4511E' },
+      { id: 'demo|6', titulo: 'Entrega do trabalho final', inicio: em(20, 18, 0), fim: em(20, 19, 0), diaInteiro: false, agenda: 'Estudos', cor: '#8E24AA' },
+      { id: 'demo|7', titulo: 'Viagem longe', inicio: dataRel(40), fim: dataRel(41), diaInteiro: true, agenda: 'Pessoal', cor: '#0B8043' },
     ];
   }
   window.PainelDemo = { cliente, base, vitrine, eventosGoogle };

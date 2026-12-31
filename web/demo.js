@@ -89,6 +89,8 @@
       it(5, 'Fazer a prova de nivelamento', { data: mesRel(1), etiqueta: 'Inglês' }),
       it(4, 'Renovar o domínio do site', { subsecao: 'Site', data: mesRel(3), etiqueta: 'Trabalho' }),
       it(3, 'Decidir sobre a troca de plano de celular', { data: mesRel(0) }),
+      it(5, 'Terminar o curso de inglês', { data: `${new Date().getFullYear() + 1}-S1`, etiqueta: 'Inglês' }),
+      it(4, 'Ter 3 clientes pelo portfólio', { data: `${new Date().getFullYear() + 1}`, etiqueta: 'Trabalho' }),
     ];
     itens.push(it(4, 'Rascunho do texto', { subsecao: 'Site', parent_id: 11, feito: 1, feito_em: T }));
     itens.push(it(4, 'Escolher a foto', { subsecao: 'Site', parent_id: 11 }));

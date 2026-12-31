@@ -751,3 +751,8 @@ html[data-tema="escuro"] .p-ativo { color: var(--warn-text); }
 /* Agenda do Início: item que também está em Ativos agora */
 .card-agenda .row.em-ativo { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--warn) 45%, transparent); background: color-mix(in srgb, var(--warn) 6%, transparent); margin: 2px 0; }
 .card-agenda .row.em-ativo:hover { background: color-mix(in srgb, var(--warn) 10%, transparent); }
+
+/* Data com 5 opções (Sem data, Dia, Só o mês, Semestre, Ano): quebra em duas linhas quando falta espaço */
+.campo-data .seg-data { flex-wrap: wrap; }
+.campo-data .seg-data button { flex: 1 1 auto; }
+.mes-ano select[name=semestre] { flex: 1; min-width: 0; }

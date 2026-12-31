@@ -927,17 +927,33 @@ function cartao180Dias(info, h, fora, nomeSec, ocultar) {
   }
   return html + `</section>`;
 }
+function grupo30(cor, nome, lst, linha, chave) {
+  const pend = lst.filter((i) => !i.feito).length;
+  // o título do grupo abre e fecha só este grupo; o painel lembra no aparelho
+  return `<div class="bloco-at g30${classeDobra(chave)}"><div class="bloco-t" style="--c:${cor}" data-act="dobrar" data-dobra="${esc(chave)}"><b class="dot"></b>${esc(nome)}${pend ? `<span class="bt-n">${pend}</span>` : ''}`
+    + `<button class="ib dobra-b dobra-p" data-act="dobrar" data-dobra="${esc(chave)}" aria-expanded="${fechados.has(chave) ? 'false' : 'true'}" title="${fechados.has(chave) ? 'Abrir' : 'Fechar'}: ${esc(nome)}">${mi('expand_more')}</button></div>`
+    + lst.map(linha).join('') + `</div>`;
+}
 function cartao30Dias(info, h, fora, nomeSec, ocultar) {
   const todos = itens30Dias(h, fora);
   const vis = todos.filter((i) => !(ocultar && i.feito));
-  const comDia = vis.filter((i) => paraData(i.data)), semDia = vis.filter((i) => !paraData(i.data));
-  const linha = (it) => linhaHTML(it, h, { mover: false, sub: false, info: info[it.secao_id], nomeSecao: nomeSec(it), mostrarPai: true });
+  // a seção já está no título do grupo, então a linha não repete a pílula da seção
+  const linha = (it) => linhaHTML(it, h, { mover: false, sub: false, info: info[it.secao_id], mostrarPai: true });
   const fim = somaDias(h, 30), pend = todos.filter((i) => !i.feito).length;
   let html = `<section class="card card-30${classeDobra('i:30d')}">` + cabecalhoCard('Próximos 30 dias', 'date_range', '#6366F1',
     pend ? `<span class="count">${pend}</span>` : '', `O que vem depois da Agenda, até ${pad(fim.getDate())}/${pad(fim.getMonth() + 1)}`, 'i:30d');
   if (!vis.length) return html + vazio('Nada marcado para os próximos 30 dias', 'event_available', 'Prazos do 8º ao 30º dia, do mês que vem e de fim de semestre ou ano aparecem aqui.') + `</section>`;
-  html += comDia.map((it) => linha(it)).join('');
-  if (semDia.length) html += (comDia.length ? `<div class="g-dia"><b>Sem dia marcado</b><span>mês, semestre ou ano</span></div>` : '') + semDia.map((it) => linha(it)).join('');
+  // agrupado por seção, na ordem do menu; dentro, primeiro o que tem dia (por data), depois mês, semestre ou ano
+  for (const sc of S.secoes) {
+    const lst = vis.filter((i) => i.secao_id === sc.id);
+    if (!lst.length) continue;
+    lst.sort((a, b) => (paraData(a.data) ? 0 : 1) - (paraData(b.data) ? 0 : 1) || porDataHora(a, b));
+    const cor = (info[sc.id] || {}).cor || 'var(--accent)';
+    html += grupo30(cor, rotuloCurto(sc.nome), lst, linha, 'i:30d:' + sc.id);
+  }
+  // item de uma seção que não está mais no menu: não some, vai para Outros
+  const ids = new Set(S.secoes.map((x) => x.id)), resto = vis.filter((i) => !ids.has(i.secao_id)).sort(porDataHora);
+  if (resto.length) html += grupo30('var(--accent)', 'Outros', resto, linha, 'i:30d:outros');
   return html + `</section>`;
 }
 

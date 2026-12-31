@@ -783,3 +783,17 @@ button.erow:focus-visible { outline: 2px solid var(--accent); outline-offset: 2p
 .dlg-ok span { color: var(--text-2); font-size: 13.5px; }
 .confirma:not([hidden]) ~ .btn-concluir, .confirma:not([hidden]) ~ .dlg-foot { display: none; }
 .confirma { scroll-margin: 16px; }
+
+/* grupos por seção no Próximos 30 dias: o número fica discreto, ao lado do nome */
+.bloco-t .bt-n { color: var(--muted); font-weight: 500; font-size: 11.5px; opacity: .85; }
+.bloco-t .bt-n::before { content: "·"; margin-right: 6px; }
+
+/* grupos do Próximos 30 dias: abrem e fecham pelo título, com uma seta pequena */
+.g30 > .bloco-t { cursor: pointer; user-select: none; border-radius: 8px; padding: 6px 10px; }
+.g30 { margin-top: 4px; }
+@media (hover: hover) { .g30 > .bloco-t:hover { background: var(--hover); } }
+.g30 > .bloco-t .dobra-p { margin-left: auto; width: 24px; height: 24px; color: var(--muted); }
+.g30 > .bloco-t .dobra-p .mi { font-size: 18px; }
+.g30.dobrado .dobra-p .mi { transform: rotate(-90deg); }
+.g30.dobrado > :not(.bloco-t) { display: none !important; }
+@media (max-width: 768px) { .g30 > .bloco-t { min-height: 40px; padding-top: 6px; padding-bottom: 6px; } .g30 > .bloco-t .dobra-p { width: 36px; height: 36px; margin: -6px -4px -6px auto; } }

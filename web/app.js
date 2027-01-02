@@ -1029,7 +1029,7 @@ function paginaSecao(sec, info, h, ocultar) {
     + `<div class="chips">${chips.join('')}</div></div></div><div class="sh-r">${ideia || sec.tipo === 'agenda' ? '' : anel(pct, 72, 7, inf.cor, `${Math.round(pct * 100)}%`, `${f} de ${t}`)}</div></div>`;
   html += `<div class="acoes"><button class="btn primary" data-act="novo" data-sec="${sec.id}">${mi('add')}Novo item</button>`
     + (sec.tipo === 'agenda' && temGoogle() ? botaoSync('btn') : '')
-    + `<button class="btn" data-act="editar-secao" data-sec="${sec.id}">${mi('tune')}Editar seção</button></div>`;
+    + `<button class="btn" data-act="editar-secao" data-sec="${sec.id}">${mi('edit')}Editar seção</button></div>`;
   if (ideia) html += `<div class="banner">${mi('lightbulb')}<div><b>Ideias estacionadas.</b> Sem prazo e sem pressa. Quando uma virar prioridade, abra o item (${mi('more_horiz', 'inl')}) e mova para outra seção.</div></div>`;
   if (sec.tipo === 'rotina') html += `<div class="banner b-teal">${mi('autorenew')}<div><b>Rotina semanal.</b> Os itens voltam a ficar pendentes sozinhos toda Segunda-feira.</div></div>`;
 
@@ -1074,7 +1074,7 @@ function paginaProjetos(sec, info, h, ocultar) {
     + `<div class="chips">${chips.join('')}</div></div></div><div class="sh-r">${anel(pct, 72, 7, inf.cor, `${Math.round(pct * 100)}%`, `${feitos} de ${tudo}`)}</div></div>`;
   html += `<div class="acoes"><button class="btn primary" data-act="novo-projeto" data-sec="${sec.id}">${mi('create_new_folder')}Novo projeto</button>`
     + `<button class="btn" data-act="novo" data-sec="${sec.id}"${nomes.length ? ` data-sub="${esc(nomes[0])}"` : ''}>${mi('add')}Nova atividade</button>`
-    + `<button class="btn" data-act="editar-secao" data-sec="${sec.id}">${mi('tune')}Editar seção</button></div>`;
+    + `<button class="btn" data-act="editar-secao" data-sec="${sec.id}">${mi('edit')}Editar seção</button></div>`;
   if (!nomes.length && !semProj.length) {
     html += `<section class="card">${vazio('Nenhum projeto ainda', 'folder_open', 'Toque em Novo projeto. Dentro dele, cada atividade é uma tarefa, e pode ter subtópicos.')}</section>`;
   }
@@ -1347,7 +1347,7 @@ function paginaBusca(termo, info, h, ocultar) {
 }
 
 function paginaGerenciar(info) {
-  let html = `<div class="pagina"><div class="sh" style="--c:var(--accent)"><div class="sh-l"><div class="sh-ic">${mi('tune')}</div><div><h1>Gerenciar seções</h1><p>Crie, renomeie, reordene ou exclua as seções do painel.</p></div></div></div>`
+  let html = `<div class="pagina"><div class="sh" style="--c:var(--accent)"><div class="sh-l"><div class="sh-ic">${mi('dashboard_customize')}</div><div><h1>Gerenciar seções</h1><p>Crie, renomeie, reordene ou exclua as seções do painel.</p></div></div></div>`
     + `<div class="acoes"><button class="btn primary" data-act="nova-secao">${mi('add')}Nova seção</button></div><section class="card">`;
   S.secoes.forEach((s, idx) => {
     const inf = info[s.id];
@@ -1368,7 +1368,7 @@ function paginaGerenciar(info) {
 
 function paginaEtiquetas() {
   const etqs = todasEtiquetas();
-  let html = `<div class="pagina"><div class="sh" style="--c:var(--accent)"><div class="sh-l"><div class="sh-ic">${mi('tune')}</div><div><h1>Gerenciar etiquetas</h1><p>Toque numa etiqueta para trocar a cor, renomear ou remover.</p></div></div></div><section class="card">`;
+  let html = `<div class="pagina"><div class="sh" style="--c:var(--accent)"><div class="sh-l"><div class="sh-ic">${mi('sell')}</div><div><h1>Gerenciar etiquetas</h1><p>Toque numa etiqueta para trocar a cor, renomear ou remover.</p></div></div></div><section class="card">`;
   if (!etqs.length) html += vazio('Nenhuma etiqueta ainda', 'sell', 'Escolha uma no Novo item, ou escreva no texto, como “Mandar currículo #EDP”.');
   for (const e of etqs) {
     const p = paletaDaCor(corEtq(e.nome));
@@ -1596,8 +1596,8 @@ function desenharNav(info) {
   }
   const nSem = concluidosPorBloco(hoje()).semanaTotal;
   const nMes = (itensPorMes(hoje()).meses.get(isoMes(hoje())) || []).filter((i) => !i.feito).length;
-  n += `<div class="nav-sep"></div>` + navBtn('meses', 'calendar_month', 'Por período', null, nMes || null) + navBtn('concluidos', 'task_alt', 'Concluídos', null, nSem || null) + navBtn('secoes', 'tune', 'Gerenciar seções') + (S.colEtq ? navBtn('etiquetas', 'tune', 'Gerenciar etiquetas') : '');
-  p += navBtn('meses', 'calendar_month', 'Por período') + navBtn('concluidos', 'task_alt', 'Concluídos') + navBtn('secoes', 'tune', 'Seções') + (S.colEtq ? navBtn('etiquetas', 'tune', 'Etiquetas') : '');
+  n += `<div class="nav-sep"></div>` + navBtn('meses', 'calendar_month', 'Por período', null, nMes || null) + navBtn('concluidos', 'task_alt', 'Concluídos', null, nSem || null) + navBtn('secoes', 'dashboard_customize', 'Gerenciar seções') + (S.colEtq ? navBtn('etiquetas', 'sell', 'Gerenciar etiquetas') : '');
+  p += navBtn('meses', 'calendar_month', 'Por período') + navBtn('concluidos', 'task_alt', 'Concluídos');
   const nav = document.getElementById('nav'), pil = document.getElementById('pilulas');
   nav.innerHTML = n;
   pil.innerHTML = p;
@@ -1642,7 +1642,7 @@ function desenhar() {
   document.getElementById('ocultar').checked = S.ocultar;
   document.querySelectorAll('.seg [data-tema]').forEach((b) => b.setAttribute('aria-checked', b.dataset.tema === S.tema ? 'true' : 'false'));
   document.getElementById('btn-tema').innerHTML = mi(S.tema === 'claro' ? 'dark_mode' : 'light_mode');
-  const tit = S.busca.trim() ? 'Busca' : S.pagina === 'visao' ? 'Painel' : S.pagina === 'secoes' ? 'Seções' : S.pagina === 'etiquetas' ? 'Etiquetas' : S.pagina === 'concluidos' ? 'Concluídos' : S.pagina === 'meses' ? 'Por período' : rotuloCurto((secao(+S.pagina) || {}).nome || 'Painel');
+  const tit = S.busca.trim() ? 'Busca' : S.pagina === 'visao' ? 'Painel' : S.pagina === 'secoes' ? 'Gerenciar seções' : S.pagina === 'etiquetas' ? 'Gerenciar etiquetas' : S.pagina === 'concluidos' ? 'Concluídos' : S.pagina === 'meses' ? 'Por período' : rotuloCurto((secao(+S.pagina) || {}).nome || 'Painel');
   document.querySelector('.topo-t').textContent = tit;
   document.title = tit === 'Painel' ? 'Painel' : `${tit} · Painel`;
   marcarSalvando();
@@ -2116,7 +2116,7 @@ function dialogoSecao(secId) {
     <small class="ajuda">Rotina: itens voltam toda Segunda. Ideias: lista estacionada, sem pressa. Projetos: cada projeto é um card, e as atividades dentro dele são as tarefas.</small></label>
     <div class="erro" hidden></div>
     <div class="dlg-foot dir"><button type="submit" class="btn primary">${mi('check')}${s ? 'Salvar' : 'Criar seção'}</button></div>`;
-  abrirDialogo(s ? 'Editar seção' : 'Nova seção', s ? 'tune' : 'create_new_folder', corpo, (f) => {
+  abrirDialogo(s ? 'Editar seção' : 'Nova seção', s ? 'edit' : 'create_new_folder', corpo, (f) => {
     f.addEventListener('submit', async (e) => {
       e.preventDefault();
       const erro = f.querySelector('.erro');

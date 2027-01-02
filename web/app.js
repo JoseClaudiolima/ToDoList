@@ -982,7 +982,7 @@ function cartaoAgendaInicio(info, h, mostrados, nomeSec) {
   const opSec = (it) => (info[it.secao_id] && info[it.secao_id].tipo === 'agenda' ? null : nomeSec(it));
   const emAtivo = (it) => emAtivosAgora(it);
   if (atrasados.length) {
-    corpo += `<div class="g-dia ag-atr"><b>Atrasados</b></div>`;
+    corpo += `<div class="g-dia ag-d ag-atr"><span class="ag-cal" aria-hidden="true">${mi('schedule')}</span><div class="ag-tx"><b>Atrasados</b><span>já passou a data</span></div></div>`;
     for (const it of atrasados) corpo += linhaHTML(it, h, { mover: false, sub: false, info: info[it.secao_id], nomeSecao: opSec(it), tambemAtivo: emAtivo(it) });
   }
   for (let n = 0; n <= 7; n++) {
@@ -990,11 +990,14 @@ function cartaoAgendaInicio(info, h, mostrados, nomeSec) {
     const its = doDia(k);
     if (!its.length) continue;
     const rot = n === 0 ? 'Hoje' : n === 1 ? 'Amanhã' : DIAS[diaSemana(d)].split('-')[0];
-    corpo += `<div class="g-dia"><b>${rot[0].toUpperCase() + rot.slice(1)}</b><span>${pad(d.getDate())}/${pad(d.getMonth() + 1)}</span></div>`;
+    // dia em destaque: um quadradinho de calendário com o dia da semana e o número
+    const curto = DIAS_CURTOS[diaSemana(d)].slice(0, 3).toUpperCase();
+    corpo += `<div class="g-dia ag-d${n === 0 ? ' ag-hoje' : ''}"><span class="ag-cal" aria-hidden="true"><small>${curto}</small><b>${pad(d.getDate())}</b></span>`
+      + `<div class="ag-tx"><b>${rot[0].toUpperCase() + rot.slice(1)}</b><span>${pad(d.getDate())}/${pad(d.getMonth() + 1)}</span></div></div>`;
     for (const it of its) corpo += linhaHTML(it, h, { mover: false, sub: false, semData: true, info: info[it.secao_id], nomeSecao: opSec(it), tambemAtivo: emAtivo(it) });
   }
   if (doMes.length) {
-    corpo += `<div class="g-dia"><b>Este mês</b><span>${MESES[h.getMonth()]}, sem dia marcado</span></div>`;
+    corpo += `<div class="g-dia ag-d ag-mes"><span class="ag-cal" aria-hidden="true">${mi('calendar_month')}</span><div class="ag-tx"><b>Este mês</b><span>${MESES[h.getMonth()]}, sem dia marcado</span></div></div>`;
     for (const it of doMes) corpo += linhaHTML(it, h, { mover: false, sub: false, semData: true, info: info[it.secao_id], nomeSecao: opSec(it), tambemAtivo: emAtivo(it) });
   }
   if (!corpo) corpo = `<div class="home-livre">Nada marcado nos próximos 7 dias.</div>`;

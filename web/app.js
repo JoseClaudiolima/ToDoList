@@ -1349,7 +1349,8 @@ function paginaBusca(termo, info, h, ocultar) {
 function paginaGerenciar(info) {
   let html = `<div class="pagina"><div class="sh" style="--c:var(--accent)"><div class="sh-l"><div class="sh-ic">${mi('dashboard_customize')}</div><div><h1>Gerenciar seções</h1><p>Crie, renomeie, reordene ou exclua as seções do painel.</p></div></div></div>`
     + `<div class="acoes"><button class="btn primary" data-act="nova-secao">${mi('add')}Nova seção</button></div><section class="card">`;
-  S.secoes.forEach((s, idx) => {
+  const visiveis = S.secoes.filter(secaoVisivel);
+  visiveis.forEach((s, idx) => {
     const inf = info[s.id];
     const [f, t] = progresso(s.id);
     const n = S.itens.filter((i) => i.secao_id === s.id).length;
@@ -1357,11 +1358,11 @@ function paginaGerenciar(info) {
       + `<div class="sr-s"><span class="pill p-sec" style="--c:${inf.cor}"><b class="dot"></b>${esc(inf.rotulo)}</span><span>${plural(n, 'item', 'itens')}${s.tipo === 'ideias' ? '' : ` · ${f}/${t} concluídos`}</span>`
       + (s.descricao ? `<span class="sr-d">${esc(s.descricao)}</span>` : '') + `</div></div></div>`
       + `<div class="sacts"><button class="ib" data-act="sec-subir" title="Subir"${idx === 0 ? ' disabled' : ''}>${mi('keyboard_arrow_up')}</button>`
-      + `<button class="ib" data-act="sec-descer" title="Descer"${idx === S.secoes.length - 1 ? ' disabled' : ''}>${mi('keyboard_arrow_down')}</button>`
+      + `<button class="ib" data-act="sec-descer" title="Descer"${idx === visiveis.length - 1 ? ' disabled' : ''}>${mi('keyboard_arrow_down')}</button>`
       + `<button class="ib" data-act="editar-secao" data-sec="${s.id}" title="Renomear / mudar tipo">${mi('edit')}</button>`
       + `<button class="ib" data-act="excluir-secao" data-sec="${s.id}" title="Excluir seção">${mi('delete')}</button></div></div>`;
   });
-  if (!S.secoes.length) html += vazio('Nenhuma seção ainda', 'create_new_folder', 'Crie a primeira em “Nova seção”.');
+  if (!visiveis.length) html += vazio('Nenhuma seção ainda', 'create_new_folder', 'Crie a primeira em “Nova seção”.');
   html += `</section>`;
   return html + `</div>`;
 }
@@ -1589,7 +1590,7 @@ function moldura() {
 function desenharNav(info) {
   let n = `<div class="nav-h">Navegação</div>` + navBtn('visao', 'space_dashboard', 'Início') + `<div class="nav-h">Seções</div>`;
   let p = navBtn('visao', 'space_dashboard', 'Início');
-  for (const s of S.secoes) {
+  for (const s of S.secoes.filter(secaoVisivel)) {
     const [f, t] = progresso(s.id);
     n += navBtn(String(s.id), info[s.id].icone, s.nome, info[s.id].cor, s.tipo === 'ideias' ? t : `${f}/${t}`);
     p += navBtn(String(s.id), info[s.id].icone, rotuloCurto(s.nome));
@@ -1614,8 +1615,11 @@ function desenhar() {
   if (!S.pronto) return;
   const info = infoSecoes();
   const h = hoje();
-  const ids = new Set(S.secoes.map((s) => String(s.id)));
-  if (!ids.has(S.pagina) && !['visao', 'secoes', 'concluidos', 'meses'].concat(S.colEtq ? ['etiquetas'] : []).includes(S.pagina)) S.pagina = 'visao';
+  const ids = new Set(S.secoes.filter(secaoVisivel).map((s) => String(s.id)));
+  if (!ids.has(S.pagina) && !['visao', 'secoes', 'concluidos', 'meses'].concat(S.colEtq ? ['etiquetas'] : []).includes(S.pagina)) {
+    S.pagina = 'visao';
+    if (/^#\/\d+$/.test(location.hash)) history.replaceState(null, '', '#/'); // endereço antigo de uma seção escondida ou apagada
+  }
   desenharNav(info);
   // guarda o campo em uso (adicionar rápido) para continuar digitando depois de desenhar
   const ativo = document.activeElement;
@@ -1762,7 +1766,7 @@ dlg().addEventListener('cancel', (e) => { e.preventDefault(); fecharDialogo(); }
 
 const SEM_GRUPO = '__sem__', NOVO_GRUPO = '__novo__';
 function opcoesSecao(selecionada) {
-  return S.secoes.map((s) => `<option value="${s.id}"${s.id === selecionada ? ' selected' : ''}>${esc(s.nome)}</option>`).join('');
+  return S.secoes.filter((s) => secaoVisivel(s) || s.id === selecionada).map((s) => `<option value="${s.id}"${s.id === selecionada ? ' selected' : ''}>${esc(s.nome)}</option>`).join('');
 }
 function opcoesGrupo(secId, atual) {
   const proj = ehProjetos(secId);
@@ -1777,7 +1781,7 @@ function dialogoItem(o) {
   if (!S.secoes.length) { toast('Crie uma seção primeiro, em Gerenciar seções.', 'info'); return; }
   const it = o.it || null;
   const pai = it ? (it.paiK ? porK.get(it.paiK) : null) : (o.pai || null);
-  let secId = it ? it.secao_id : pai ? pai.secao_id : (o.secaoId && secao(o.secaoId) ? o.secaoId : S.secoes[0].id);
+  let secId = it ? it.secao_id : pai ? pai.secao_id : (o.secaoId && secao(o.secaoId) ? o.secaoId : (S.secoes.find(secaoVisivel) || S.secoes[0]).id);
   const sub = it ? it.subsecao : pai ? pai.subsecao : (o.subsecao || null);
   const h = hoje();
   const rapidas = it ? (() => {
@@ -2109,7 +2113,7 @@ function dialogoFoco() {
 
 function dialogoSecao(secId) {
   const s = secId ? secao(secId) : null;
-  const tipos = Object.keys(TIPOS);
+  const tipos = Object.keys(TIPOS).filter((t) => t !== 'ativos' || (s && s.tipo === 'ativos'));
   const corpo = `<label class="campo"><span>Nome</span><input type="text" name="nome" value="${esc(s ? s.nome : '')}" placeholder="Ex.: Objetivo 3: Saúde" autocomplete="off" data-foco-pc></label>
     <label class="campo"><span>Descrição (opcional)</span><input type="text" name="desc" value="${esc(s ? s.descricao || '' : '')}" placeholder="Uma linha sobre esta seção"></label>
     <label class="campo"><span>Tipo</span><select name="tipo">${tipos.map((t) => `<option value="${t}"${(s ? s.tipo : 'normal') === t ? ' selected' : ''}>${TIPOS[t].rotulo}</option>`).join('')}</select>
@@ -2125,7 +2129,8 @@ function dialogoSecao(secId) {
       const tipo = f.elements.tipo.value;
       const mostrar = (m) => { erro.hidden = false; erro.textContent = m; };
       if (!nome) return mostrar('Dê um nome à seção.');
-      if (S.secoes.some((x) => x.nome === nome && x !== s)) return mostrar('Já existe uma seção com esse nome.');
+      const igual = S.secoes.find((x) => x.nome === nome && x !== s);
+      if (igual) return mostrar(secaoVisivel(igual) ? 'Já existe uma seção com esse nome.' : 'Esse nome é do card Ativos agora, no Início. Escolha outro.');
       if (s) {
         Object.assign(s, { nome, descricao: desc, tipo });
         gravar(() => sb.from('secoes').update({ nome, descricao: desc, tipo }).eq('id', s.id));
@@ -2227,10 +2232,15 @@ function dialogoExcluirSecao(secId) {
   });
 }
 
+/** A seção do tipo Ativos agora não aparece mais como seção: o que ela tinha vive só no card do Início.
+    Ela continua no banco (nada é apagado), só não aparece no menu, no Gerenciar seções nem nas escolhas de seção. */
+function secaoVisivel(s) { return s.tipo !== 'ativos'; }
 function moverSecao(secId, direcao) {
   const lst = S.secoes.slice();
-  const i = lst.findIndex((s) => s.id === secId), j = i + direcao;
-  if (j < 0 || j >= lst.length) return;
+  const i = lst.findIndex((s) => s.id === secId);
+  let j = i + direcao;
+  while (j >= 0 && j < lst.length && !secaoVisivel(lst[j])) j += direcao; // pula a seção escondida
+  if (i < 0 || j < 0 || j >= lst.length) return;
   [lst[i], lst[j]] = [lst[j], lst[i]];
   lst.forEach((s, pos) => { if (s.ordem !== pos + 1) { s.ordem = pos + 1; gravar(() => sb.from('secoes').update({ ordem: s.ordem }).eq('id', s.id)); } });
   S.secoes = lst;
